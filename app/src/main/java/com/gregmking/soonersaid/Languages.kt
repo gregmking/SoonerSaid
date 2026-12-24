@@ -22,12 +22,19 @@ object Languages {
         return if (three.isNotEmpty() && three in known) locale.language else ""
     }
 
+    /** The languages this phone is set to, as far as the service knows them. */
+    fun ofPhone(phone: List<Locale>): List<String> = phone.map { code(it.toLanguageTag()) }.filter(String::isNotEmpty).distinct()
+
+    /** "English and Spanish": what is expected until the user chooses. */
+    fun names(codes: List<String>): String =
+        if (codes.size > 1) codes.dropLast(1).joinToString(transform = ::name) + " and " + name(codes.last()) else name(codes.firstOrNull().orEmpty())
+
     fun name(code: String): String = if (code.isEmpty()) "Any language" else
         Locale.forLanguageTag(code).run { getDisplayLanguage(Locale.getDefault()).replaceFirstChar { it.titlecase() } }
 
     /** Any language, then the phone's own, then the rest by name. */
     fun choices(phone: List<Locale>): List<String> {
-        val own = phone.map { code(it.toLanguageTag()) }.filter(String::isNotEmpty)
+        val own = ofPhone(phone)
         val rest = Locale.getISOLanguages().filter { code(it) == it && name(it).lowercase() != it }.sortedBy(::name)
         return (listOf("") + own + rest).distinct()
     }

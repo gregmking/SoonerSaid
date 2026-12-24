@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -60,7 +61,9 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private val label = TextView(service).apply {
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-        textSize = 15f
+        // Smaller rather than cut off, when there is much to say.
+        setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, TypedValue.COMPLEX_UNIT_SP)
+        gravity = Gravity.CENTER_VERTICAL
         typeface = service.resources.getFont(R.font.schibsted_grotesk)
         setPadding(8.dp(), 0, 4.dp(), 0)
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -90,7 +93,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         addView(cancel, LinearLayout.LayoutParams(HEIGHT.dp(), HEIGHT.dp()))
         addView(mark, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addView(pen, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-        addView(label, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(label, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         addView(end, LinearLayout.LayoutParams(60.dp(), HEIGHT.dp()).apply { marginEnd = RIM.dp() })
         for (action in actions) addView(action, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, HEIGHT.dp()))
         clipToOutline = true
@@ -206,6 +209,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         label.showIf(message != null)
         cancel.showIf(stage != null && stage != End.Done)
         mark.layoutParams = LinearLayout.LayoutParams(mark.layoutParams).apply { marginStart = if (stage == End.Done) 16.dp() else 0 }
+        main.layoutParams = LinearLayout.LayoutParams(main.layoutParams).apply { marginStart = if (offering) RIM.dp() else 0 }
         if (stage != null) {
             end.setImageResource(stage.icon)
             end.contentDescription = service.getString(stage.description)

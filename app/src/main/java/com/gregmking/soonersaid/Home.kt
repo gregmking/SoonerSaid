@@ -93,7 +93,7 @@ fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis
             },
         ) { go(Screen.Words) }
         LinkRow("Button", settings.buttonStyle.title) { go(Screen.Style) }
-        val language = Languages.name(settings.language)
+        val language = Languages.names(settings.languages)
         LinkRow("Language and accounts", listOfNotNull(language, "ElevenLabs".takeIf { settings.elevenLabsKey.isNotEmpty() }, "Groq".takeIf { groq }).joinToString()) {
             go(Screen.Languages)
         }
@@ -141,21 +141,25 @@ fun LanguagesPage(settings: Settings, back: () -> Unit) = SettingsPage("Language
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LanguagePicker(initial: String, onChange: (String) -> Unit) {
+private fun LanguagePicker(initial: String?, onChange: (String?) -> Unit) {
     val p = palette
     val phone = LocalConfiguration.current.locales
-    val choices = remember(phone) { Languages.choices(List(phone.size()) { phone[it] }) }
+    val locales = remember(phone) { List(phone.size()) { phone[it] } }
+    val own = remember(locales) { Languages.ofPhone(locales) }
+    // Someone with several languages on the phone may switch between them. Null stands for all of those.
+    val choices = remember(locales) { (if (own.size > 1) listOf<String?>(null) else emptyList()) + Languages.choices(locales) }
+    fun name(code: String?) = if (code == null) Languages.names(own) else Languages.name(code)
     var chosen by remember { mutableStateOf(initial) }
     var open by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(open, { open = it }) {
         OutlinedTextField(
-            Languages.name(chosen), {}, Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(), readOnly = true,
+            name(chosen), {}, Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(), readOnly = true,
             label = { Text("Language you speak") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) }, singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = p.field, unfocusedContainerColor = p.field),
         )
         ExposedDropdownMenu(open, { open = false }) {
-            for (code in choices) DropdownMenuItem({ Text(Languages.name(code)) }, { chosen = code; open = false; onChange(code) })
+            for (code in choices) DropdownMenuItem({ Text(name(code)) }, { chosen = code; open = false; onChange(code) })
         }
     }
 }

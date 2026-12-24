@@ -28,7 +28,8 @@ Everything below goes over an encrypted connection, using your own keys and unde
 - **[Groq](https://groq.com/privacy-policy), only if you add a Groq key.** To clean up what you said and fit it in, it
   receives the transcript, up to 300 characters before the cursor and 100 after it, the name of the app you are typing in,
   the kind of field and its label, and your list of names and terms. Parts of a transcript may be sent while you are still
-  talking.
+  talking. When ElevenLabs can't transcribe a recording, for example because your credit has run out, Groq receives the
+  recording as well, with your language setting.
 
 When the page with your keys is open, each key is also sent to its own service to check that it works. While the main
 screen is open, your ElevenLabs key is used to ask ElevenLabs for your plan and how much of it is used.

@@ -25,7 +25,12 @@ import org.json.JSONObject
 const val ELEVENLABS = "https://api.elevenlabs.io"
 
 /** What a transcript is made with, whichever way it is made. */
-class Speech(val http: OkHttpClient, val apiKey: String, val language: String, val terms: List<String>, val base: String = ELEVENLABS)
+class Speech(
+    val http: OkHttpClient, val apiKey: String,
+    /** Those that may be spoken. With several, the speaker may switch in the middle of a sentence. */
+    val languages: List<String>,
+    val terms: List<String>, val base: String = ELEVENLABS,
+)
 
 /** Text that won't change anymore, and how far into the recording it reaches, in bytes. */
 data class Settled(val text: String = "", val upTo: Int = 0) {
@@ -56,6 +61,8 @@ class LiveTranscriber(
     private var socket: WebSocket? = null
     private var live = false
     private var closed = false
+    /** Whether to follow a speaker who switches languages. */
+    private var several = speech.languages.size > 1
     private var attempts = 0
     private var resume: Pair<String, String>? = null
     private var lastSegment = -1
@@ -105,7 +112,12 @@ class LiveTranscriber(
             .addQueryParameter("enable_session_resume", "true")
             .addQueryParameter("keepalive_interval_ms", "1000") // in a pause too, it says whether the speaker seems done
             .apply {
-                if (speech.language.isNotEmpty()) addQueryParameter("language_code", speech.language)
+                if (several) {
+                    addQueryParameter("multilang_mode", "true")
+                } else {
+                    speech.languages.firstOrNull()?.let { addQueryParameter("language_code", it) }
+                    speech.languages.drop(1).forEach { addQueryParameter("secondary_languages", it) }
+                }
                 speech.terms.forEach { addQueryParameter("keyterms", it) }
             }
             .build()
@@ -244,7 +256,14 @@ class LiveTranscriber(
             }
             "auth_error" -> refused(HttpError(401, headersOf()))
             "quota_exceeded" -> refused(HttpError(402, headersOf()))
-            "unaccepted_terms", "invalid_request" -> refused(IOException(type))
+            "unaccepted_terms", "invalid_request" -> if (several && type == "invalid_request") {
+                // It may not take that mode along with the rest. One main language is the next best.
+                several = false
+                resume = null
+                live = false
+                webSocket.cancel()
+                open()
+            } else refused(IOException(type))
             // After any other error the service hangs up, and the connection is opened again.
         }
     }
@@ -334,7 +353,8 @@ suspend fun transcribeRest(speech: Speech, recording: Recording, settled: Settle
         .addFormDataPart("tag_audio_events", "false")
         .addFormDataPart("no_verbatim", "true")
         .apply {
-            if (speech.language.isNotEmpty()) addFormDataPart("language_code", speech.language)
+            speech.languages.firstOrNull()?.let { addFormDataPart("language_code", it) }
+            speech.languages.drop(1).forEach { addFormDataPart("secondary_language_codes", it) }
             speech.terms.forEach { addFormDataPart("keyterms", it) }
         }
         .addFormDataPart("file", "take.pcm", pcm.toRequestBody("application/octet-stream".toMediaType()))

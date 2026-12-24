@@ -22,6 +22,7 @@ closing one. What you said appears in the text field, the way you would have typ
 - **It fits in.** Dictate into the middle of a sentence, a search box or an email, and the text suits the spot.
 - **Your own keyboard.** There is no keyboard to switch to. The button comes and goes with the one you have.
 - **Quick.** Speech is transcribed while you talk, so there is little left to do when you finish.
+- **Your languages.** With several on your phone, you can switch between them, also in the middle of a sentence.
 - **Your names and terms**, from a list you keep in the app.
 - **Nothing is lost.** Undo what was typed, or get your exact words back. The last ten dictations can be copied again, and a
   recording made without a connection is sent when there is one.
@@ -35,7 +36,8 @@ There is nothing to configure. Say "new line", "new paragraph" or "scratch that"
 2. Open Sooner Said and follow the setup. If Android blocks the keyboard button, the setup shows how to allow it.
 3. Paste in your own API keys:
    - [ElevenLabs](https://elevenlabs.io/app/settings/api-keys), required, for speech to text
-   - [Groq](https://console.groq.com/keys), recommended, for cleaning up what you said
+   - [Groq](https://console.groq.com/keys), recommended, for cleaning up what you said, and for speech to text when ElevenLabs
+     has run out or is down
 
 Both services have free plans with monthly or daily limits. Beyond those you pay them, not this app. The main screen shows
 what is left: your ElevenLabs credits, if the key may read your user account, and your Groq requests.
@@ -46,7 +48,7 @@ and please [open an issue](https://github.com/gregmking/SoonerSaid/issues).
 ## Privacy
 
 There are no accounts, ads or analytics, and nothing is sent to the developer. While you dictate, your voice goes to
-ElevenLabs, and what you said goes to Groq if you added a key. The app uses Android's accessibility service to show
+ElevenLabs, and what you said goes to Groq if you added a key. Groq gets the recording too when ElevenLabs can't transcribe it. The app uses Android's accessibility service to show
 its button and type into the field you're using. It never reads password fields. The details are in the
 [privacy policy](PRIVACY.md).
 
@@ -57,7 +59,7 @@ its button and type into the field you're using. It never reads password fields.
 2. Speech goes to ElevenLabs Scribe while you talk (`Transcriber`). When the service thinks you are done, the
    text is settled right away, so there is often nothing left to wait for when you tap. The `Recording` leads: if the
    connection drops, it is opened again and goes on from the last words the service had. If that fails too, the part
-   that is missing is sent in one piece. A recording that can't be sent at all is saved (`History`)
+   that is missing is sent in one piece, or to Groq when ElevenLabs won't have it (`Backup`). A recording that can't be sent at all is saved (`History`)
    and sent once there is a connection, while the button is free for the next one.
 3. With a Groq key, a language model turns the transcript into clean text (`Cleaner`). It is told where the text goes: what
    is around the cursor, and what kind of field it is (`Place`). The request goes out during pauses, so the answer is
@@ -95,6 +97,8 @@ You need JDK 17 or newer and the Android SDK.
 
 For a signed release, add a `keystore.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`, then
 run `./gradlew :app:assembleRelease`.
+
+Before a release, go through [`tools/phone-checklist.md`](tools/phone-checklist.md) on a real phone.
 
 ## License
 
