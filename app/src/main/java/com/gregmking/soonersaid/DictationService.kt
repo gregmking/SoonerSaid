@@ -292,17 +292,8 @@ class DictationService : AccessibilityService() {
             val transcribed = SystemClock.elapsedRealtime()
             // Nothing at all, though there was sound: worth a second opinion.
             if (!text.isNullOrBlank()) deliver(current, text) else transcribeAgain(current)
-            checkCredits()
             // Times only, never what was said.
             Log.i(TAG, "Take of ${current.recording.seconds} s: transcript after ${transcribed - stopped} ms, done after ${SystemClock.elapsedRealtime() - stopped} ms")
-        }
-    }
-
-    /** So that the app shows a recent number, even when it's opened without a connection. */
-    private fun checkCredits() {
-        scope.launch {
-            delay(3_000) // The service counts a take once it's over.
-            CreditCheck(settings).refresh(maxAge = 60_000)
         }
     }
 

@@ -63,8 +63,8 @@ its button and type into the field you're using. It never reads password fields.
    can't be reached, the transcript is typed as it is.
 5. `Tidy` puts a space on either side where one is needed.
 
-What is left of your plans comes from the services themselves (`Usage`). ElevenLabs is asked while the main screen is open
-and after a dictation; how many hours the credits last is an estimate, from the prices in `Credits.Plan`. Groq can't be
+What is left of your plans comes from the services themselves (`Usage`). ElevenLabs is asked only
+while the main screen is open; how many hours the credits last is an estimate, from the prices in `Credits.Plan`. Groq can't be
 asked, but says what is left with every answer. Neither reports prepaid credit or money spent, so the screen links to
 their own pages for that.
 

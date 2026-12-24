@@ -81,7 +81,7 @@ fun App(elevenLabs: String = ELEVENLABS) {
         if (buttonOn && (screen == Screen.Button || screen == Screen.Blocked) || micAllowed && screen == Screen.Microphone) next()
         onPauseOrDispose {}
     }
-    // Both services are asked, or heard from, elsewhere too: the numbers are read again when they change.
+    // ElevenLabs is only asked while the numbers are on screen. Groq's come with each dictation, so changes are listened for.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     if (screen == Screen.Home) LaunchedEffect(lifecycle) {

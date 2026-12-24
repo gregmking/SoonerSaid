@@ -127,7 +127,7 @@ class CreditCheck(private val settings: Settings, private val base: String = ELE
 
     companion object {
         private const val MAX_WAIT = 3_600_000L
-        /** Of the app's screen and its service, only one asks at a time; the other then finds the answer. */
+        /** When the screen is opened again while a question is still out, the second waits, and then finds the answer. */
         private val oneAtATime = Mutex()
         private val http by lazy { OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build() }
     }

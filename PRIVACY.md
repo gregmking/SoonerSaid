@@ -26,8 +26,7 @@ Everything below goes over an encrypted connection, using your own keys and unde
   talking.
 
 When the page with your keys is open, each key is also sent to its own service to check that it works. While the main
-screen is open, and after you dictate, your ElevenLabs key is used to ask ElevenLabs for your plan and how much of it is
-used.
+screen is open, your ElevenLabs key is used to ask ElevenLabs for your plan and how much of it is used.
 
 Like any online service, both see your phone's IP address. How long they keep what you send, and what they use it for, is
 up to their terms and your account settings with them.
