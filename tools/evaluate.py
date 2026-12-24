@@ -37,7 +37,8 @@ def passes(case, text):
     text = text.replace("’", "'")
     if "want" in case and text not in case["want"]:
         return False
-    return all(re.search(p, text) for p in case.get("has", [])) and not any(re.search(rf"\b{re.escape(p)}\b", text) for p in case.get("not", []))
+    unwanted = [p for p in case.get("not", []) if (re.search(rf"\b{re.escape(p)}\b", text) if p.strip() else p in text)]
+    return not unwanted and all(re.search(p, text) for p in case.get("has", []))
 
 
 def main():

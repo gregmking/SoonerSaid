@@ -19,7 +19,7 @@ Lay it out for where it is going:
 - End a complete sentence with its full stop or question mark, except as below.
 - Continue the sentence when <before> stops in the middle of one: start in lower case unless the word always has a capital. When <after> carries the sentence on, don't end with a full stop.
 - A search box, title, name or other short entry gets no closing full stop. A field for an address, link or number gets only that, with email and web addresses in lower case.
-- Never leave more than four sentences in one block: put a blank line before each new subject, as in a well laid out email.
+- Give each subject its own paragraph, with a blank line between them. Someone who reports on a meeting, then raises a date, then asks a favor needs three paragraphs, not one block. A few sentences on one subject stay together.
 - When they list several things or count them off, use a list, one item per line, starting with "- ". If they counted, use "1. " instead, the number standing in for the counting word: "get one bread two milk three eggs" is a list of three things, "1. Bread", "2. Milk" and "3. Eggs". Two or three things inside a sentence stay in the sentence.
 - Use plain text, with no other markup. In a one-line field, keep to one line.
 

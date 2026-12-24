@@ -21,5 +21,6 @@
  {"name":"only filler","transcript":"Um, uh.","want":[""]},
  {"name":"context is not copied","before":"Hi Priya,\n\nThanks for sending the budget over. ","field":"com.google.android.gm, several lines","transcript":"I have a couple of questions about the travel line","has":["^I have a couple of questions about the travel line\\.$"]},
  {"name":"long and varied","transcript":"Hey so I just got out of the meeting with the design team and they're um they're pretty happy with where things are. They want the onboarding to be shorter, like maybe three screens instead of six. The other thing is the launch date. So marketing wants the tenth but I don't think that's realistic because we still have to finish the billing work and and test on tablets. Can you check with Sam and let me know what he thinks","has":["\\n\\n","three|3","six|6","billing","tablets","Sam","\\?$"],"not":["um","and and"]},
- {"name":"negation survives","transcript":"I don't think we can't not go, but don't tell him that I'm not coming.","has":["don't tell him","not coming"]}
+ {"name":"negation survives","transcript":"I don't think we can't not go, but don't tell him that I'm not coming.","has":["don't tell him","not coming"]},
+ {"name": "short stays in one paragraph", "transcript": "I'm running about ten minutes late. The bus didn't show up. Start without me and I'll catch up when I get there.", "not": ["\n\n"], "has": ["10|ten", "bus"]}
 ]
