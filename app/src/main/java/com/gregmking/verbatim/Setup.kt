@@ -53,7 +53,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -245,7 +244,7 @@ fun TryIt(settingUp: Boolean, done: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val size = TextStyle(color = Ink, fontSize = 20.sp, lineHeight = 28.sp)
+    val size = MaterialTheme.typography.bodyLarge.copy(color = Ink, fontSize = 20.sp, lineHeight = 28.sp)
     Page(Blue, Color.White, foot = {
         if (text.isEmpty()) QuietLink(if (settingUp) "Skip" else "Back", Modifier.fillMaxWidth(), Color.White, done)
         else BigButton("Done", color = Pink, onColor = Ink, onClick = done)
