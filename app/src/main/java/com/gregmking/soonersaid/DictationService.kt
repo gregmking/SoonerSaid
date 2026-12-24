@@ -14,7 +14,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
-import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -35,11 +35,12 @@ class DictationService : AccessibilityService() {
     /** The field a take was started in, and the text around its cursor (null where the app doesn't tell). */
     private class Target(val generation: Int, val packageName: String?, val fieldId: Int, val around: Pair<String, String>?, val place: Place)
 
-    private inner class Take(val target: Target) {
-        val language = settings.language
-        val terms = settings.dictionary
-        val audio = ByteArrayOutputStream()
+    private inner class Take(val target: Target, val recording: Recording = Recording()) {
+        private val terms = settings.dictionary
+        val speech get() = Speech(http, settings.elevenLabsKey, settings.language, terms)
         var loudest = 0f
+        /** The microphone gave out before the user was done. */
+        var cutShort = false
 
         /** Null without a key: then the transcript is typed as it comes. */
         private val ahead = settings.groqKey.takeIf(String::isNotEmpty)?.let { FormatAhead(scope, cleaner::allowsGuess, ::clean) }
@@ -47,25 +48,38 @@ class DictationService : AccessibilityService() {
         private var quietChunks = 0
         private var pause: Job? = null
 
-        val live = LiveTranscriber(http, settings.elevenLabsKey, language, terms, target.around?.first.orEmpty()) { partial ->
-            scope.launch {
-                if (take === this@Take && state == State.Listening) {
-                    bar.text(partial)
-                    heard(partial)
+        val live = LiveTranscriber(
+            speech, recording, target.around?.first.orEmpty(), scope,
+            onText = { text ->
+                whileListening {
+                    bar.text(text)
+                    heard(text)
                 }
-            }
-        }
-        val recorder = Recorder { pcm, level ->
-            synchronized(audio) { audio.write(pcm) }
-            live.send(pcm, level)
-            scope.launch {
-                loudest = maxOf(loudest, level)
-                quietChunks = if (level < loudest * 0.15f) quietChunks + 1 else 0
-                if (take === this@Take && state == State.Listening) {
+            },
+            // Sending the whole recording brings up what is wrong, and keeps it for when that is put right.
+            onRefused = { whileListening { finish() } },
+        )
+        val recorder = Recorder(
+            onChunk = { pcm, level ->
+                recording.add(pcm)
+                live.added(level)
+                whileListening {
+                    loudest = maxOf(loudest, level)
+                    quietChunks = if (level < loudest * 0.15f) quietChunks + 1 else 0
                     bar.level(level)
-                    if (audio.size() >= MAX_SECONDS * BYTES_PER_SECOND) finish()
+                    if (recording.seconds >= MAX_SECONDS) finish()
                 }
-            }
+            },
+            onLost = {
+                whileListening {
+                    cutShort = true
+                    finish()
+                }
+            },
+        )
+
+        private fun whileListening(then: () -> Unit) {
+            scope.launch { if (take === this@Take && state == State.Listening) then() }
         }
 
         private fun heard(partial: String) {
@@ -100,6 +114,7 @@ class DictationService : AccessibilityService() {
             pause?.cancel()
             ahead?.cancel()
             live.close()
+            recorder.stop()
         }
     }
 
@@ -110,6 +125,8 @@ class DictationService : AccessibilityService() {
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
     private val cleaner by lazy { Cleaner(http, Cleaner.prompt(this)) }
+    /** A recording that couldn't be sent, until it can or is dismissed. */
+    private val unsent by lazy { File(noBackupFilesDir, "unsent.pcm") }
     private lateinit var settings: Settings
     private lateinit var bar: KeyboardBar
 
@@ -124,8 +141,14 @@ class DictationService : AccessibilityService() {
         settings = Settings(this)
         bar = KeyboardBar(this, settings).apply {
             onMain = ::pressed
-            onCancel = ::cancelTake
+            onCancel = ::dismiss
             idle()
+        }
+        Recording.read(unsent)?.let { recording ->
+            // Android stopped the app before this could be sent. The field it was for is long gone, so it will be copied.
+            take = Take(Target(-1, null, 0, null, Place()), recording)
+            state = State.Failed
+            bar.failed("Unsent dictation")
         }
         updateBar()
     }
@@ -224,8 +247,8 @@ class DictationService : AccessibilityService() {
         val stopped = SystemClock.elapsedRealtime()
         current.formatAhead()
         work = scope.launch {
-            withContext(Dispatchers.IO) { current.recorder.stop() }
-            settings.addSeconds((current.audio.size() + BYTES_PER_SECOND / 2) / BYTES_PER_SECOND)
+            withContext(Dispatchers.IO) { current.recorder.finish() }
+            settings.addSeconds(current.recording.seconds)
             MicService.stop(this@DictationService)
             if (current.loudest == 0f) {
                 end()
@@ -245,8 +268,7 @@ class DictationService : AccessibilityService() {
             val transcribed = SystemClock.elapsedRealtime()
             if (text != null) deliver(current, text) else transcribeAgain(current)
             // Times only, never what was said.
-            val seconds = current.audio.size() / BYTES_PER_SECOND
-            Log.i(TAG, "Take of $seconds s: transcript after ${transcribed - stopped} ms, done after ${SystemClock.elapsedRealtime() - stopped} ms")
+            Log.i(TAG, "Take of ${current.recording.seconds} s: transcript after ${transcribed - stopped} ms, done after ${SystemClock.elapsedRealtime() - stopped} ms")
         }
     }
 
@@ -259,12 +281,12 @@ class DictationService : AccessibilityService() {
 
     private suspend fun transcribeAgain(current: Take) {
         try {
-            val pcm = synchronized(current.audio) { current.audio.toByteArray() }
-            deliver(current, transcribeRecording(http, settings.elevenLabsKey, current.language, current.terms, pcm))
+            deliver(current, transcribeRest(current.speech, current.recording, current.live.settled))
         } catch (e: IOException) {
             Log.w(TAG, "Transcription failed: ${e.message}")
-            // The recording is kept until it goes through or is dismissed.
+            // The recording is kept until it goes through or is dismissed, even if Android stops the app meanwhile.
             state = State.Failed
+            withContext(Dispatchers.IO) { runCatching { current.recording.save(unsent) } }
             bar.failed(
                 when ((e as? HttpError)?.code) {
                     401, 403 -> "Check your ElevenLabs key"
@@ -281,7 +303,8 @@ class DictationService : AccessibilityService() {
         val around = around()
         val place = if (isSameField(current.target, around)) Place.of(field, around) else current.target.place
         val text = current.cleanedUp(transcript, place)
-        val message = if (text.isEmpty()) null else insert(current.target, text)
+        val message = (if (text.isEmpty()) null else insert(current.target, text)) ?: "The microphone stopped early".takeIf { current.cutShort }
+        unsent.delete()
         end()
         when {
             text.isEmpty() -> problem("Didn't hear anything")
@@ -332,12 +355,13 @@ class DictationService : AccessibilityService() {
         }
     }
 
+    private fun dismiss() {
+        unsent.delete()
+        cancelTake()
+    }
+
     private fun cancelTake() {
         work?.cancel()
-        take?.let { old ->
-            old.close()
-            scope.launch(Dispatchers.IO) { old.recorder.stop() }
-        }
         end()
     }
 

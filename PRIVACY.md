@@ -8,7 +8,8 @@ Sooner Said has no accounts, no ads, no analytics and no crash reporting. The de
 
 Your API keys, settings, list of names and terms, and a count of the seconds you dictated this month are kept in the
 app's private storage. They are left out of Android's backups and transfers to a new phone. Recordings are held in memory
-only while a dictation is being handled, and are never saved to a file.
+only while a dictation is being handled. One that couldn't be sent is saved in the app's private storage, so that it
+isn't lost if Android closes the app, and deleted as soon as it goes through or you dismiss it.
 
 The app writes how long each dictation took, and any errors, to Android's system log. It never logs what you said.
 

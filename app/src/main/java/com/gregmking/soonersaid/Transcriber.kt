@@ -2,7 +2,12 @@ package com.gregmking.soonersaid
 
 import android.util.Base64
 import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -16,143 +21,290 @@ import okhttp3.WebSocketListener
 import org.json.JSONException
 import org.json.JSONObject
 
-/** One take, sent to ElevenLabs while it is being spoken so that little is left to do at the end. */
+const val ELEVENLABS = "https://api.elevenlabs.io"
+
+/** What a transcript is made with, whichever way it is made. */
+class Speech(val http: OkHttpClient, val apiKey: String, val language: String, val terms: List<String>, val base: String = ELEVENLABS)
+
+/** Text that won't change anymore, and how far into the recording it reaches, in bytes. */
+data class Settled(val text: String = "", val upTo: Int = 0) {
+    fun and(more: String, upTo: Int) = Settled(text + Tidy.fit(more.trim(), text, ""), upTo)
+}
+
+/**
+ * Sends a [recording] to ElevenLabs while it is being made, so that little is left to do at the end.
+ *
+ * The recording leads: whenever there is a connection, what the service hasn't had yet is sent. A connection that drops
+ * is opened again and goes on where the service left off, or, when the service has forgotten, after the last settled text.
+ */
 class LiveTranscriber(
-    private val http: OkHttpClient,
-    private val apiKey: String,
-    private val language: String,
-    private val terms: List<String>,
+    private val speech: Speech,
+    private val recording: Recording,
     private val textBefore: String,
-    private val onPartial: (String) -> Unit,
+    private val scope: CoroutineScope,
+    /** All text so far, as it changes. */
+    private val onText: (String) -> Unit,
+    /** The service won't have this take: a wrong key, or no credit left. */
+    private val onRefused: () -> Unit,
 ) : WebSocketListener() {
-    private var socket: WebSocket? = null
-    private var first = true
-    private var bytesSinceCommit = 0
-    private var commitsSent = 0
-    private var commitsAnswered = 0
-    private var finishing = false
-    private val committed = StringBuilder()
+    private val http = speech.http.newBuilder().pingInterval(5, TimeUnit.SECONDS).build()
     private val result = CompletableDeferred<String>()
 
+    // The connection.
+    private var socket: WebSocket? = null
+    private var live = false
+    private var closed = false
+    private var attempts = 0
+    private var resume: Pair<String, String>? = null
+    private var lastSegment = -1
+    /** Where in the recording the service's session began. */
+    private var sessionStart = 0
+    private var firstChunk = true
+
+    // Progress, in bytes of the recording.
+    private var sent = 0
+    private var waiting = false
+    /** The places where the text is to be settled that haven't been answered, and how many of them have been sent. */
+    private val commits = ArrayDeque<Int>()
+    private var commitsSent = 0
+    private var lastCommit = 0
+    private var finishing = false
+
+    // What is being heard.
+    private var loudest = 0f
+    private var quietChunks = 0
+
+    @get:Synchronized
+    var settled = Settled()
+        private set
+
+    @Synchronized
     fun open() {
+        if (closed) return
         // OkHttp wants an http address here and upgrades it.
-        val url = "https://api.elevenlabs.io/v1/speech-to-text/realtime".toHttpUrl().newBuilder()
+        val url = "${speech.base}/v1/speech-to-text/realtime".toHttpUrl().newBuilder()
             .addQueryParameter("model_id", "scribe_v3_live")
             .addQueryParameter("audio_format", "pcm_$SAMPLE_RATE")
             .addQueryParameter("commit_strategy", "manual")
             .addQueryParameter("no_verbatim", "true") // leaves out "um" and the like, in any language
+            .addQueryParameter("enable_session_resume", "true")
             .apply {
-                if (language.isNotEmpty()) addQueryParameter("language_code", language)
-                terms.forEach { addQueryParameter("keyterms", it) }
+                if (speech.language.isNotEmpty()) addQueryParameter("language_code", speech.language)
+                speech.terms.forEach { addQueryParameter("keyterms", it) }
             }
             .build()
-        val request = Request.Builder().url(url).header("xi-api-key", apiKey).build()
-        // Audio sent before the connection is up waits in OkHttp's queue.
-        synchronized(this) { socket = http.newWebSocket(request, this) }
+        val request = Request.Builder().url(url).header("xi-api-key", speech.apiKey)
+        resume?.let { (id, token) ->
+            request.header("xi-session-id", id).header("xi-resume-token", token).header("xi-resume-last-segment-index", "$lastSegment")
+        }
+        socket = http.newWebSocket(request.build(), this)
     }
 
-    /** Called from the recorder's thread. */
+    /** Call after each addition to the recording. */
     @Synchronized
-    fun send(pcm: ByteArray, level: Float) {
-        bytesSinceCommit += pcm.size
-        // The service settles text by itself at about 36 s. Doing it earlier, in a pause, avoids a cut inside a word
-        // and keeps count of what is still to come.
-        val seconds = bytesSinceCommit / BYTES_PER_SECOND
-        sendChunk(pcm, commit = seconds >= 30 || (seconds >= 20 && level < QUIET))
+    fun added(level: Float) {
+        loudest = maxOf(loudest, level)
+        quietChunks = if (level < loudest * QUIET) quietChunks + 1 else 0
+        // The service settles text by itself at about 36 s. Doing it earlier, in a pause, avoids a cut inside a sentence.
+        val seconds = (recording.size - lastCommit) / BYTES_PER_SECOND
+        if (seconds >= 30 || seconds >= 20 && quietChunks >= PAUSE) commit()
+        send()
     }
 
-    /** Waits for the last words. Throws when the live connection failed or took too long. */
+    /** Waits for the last words. Throws when the connection failed or took too long; [settled] then says how far it got. */
     suspend fun finish(): String {
         synchronized(this) {
             finishing = true
-            sendChunk(ByteArray(0), commit = true)
+            // The service hangs up on a commit after less than 0.3 s of sound.
+            val missing = lastCommit + BYTES_PER_SECOND * 3 / 10 - recording.size
+            if (missing > 0) recording.add(ByteArray(missing))
+            commit()
+            send()
         }
-        return withTimeout(5_000) { result.await() }
+        return withTimeout(4_000) { result.await() }
     }
 
+    @Synchronized
     fun close() {
-        synchronized(this) { socket }?.cancel()
+        closed = true
+        live = false
+        socket?.cancel()
     }
 
-    private fun sendChunk(pcm: ByteArray, commit: Boolean) {
-        val message = JSONObject()
-            .put("message_type", "input_audio_chunk")
-            .put("audio_base_64", Base64.encodeToString(pcm, Base64.NO_WRAP))
-            .put("commit", commit)
-            .put("sample_rate", SAMPLE_RATE)
-        if (first && textBefore.isNotBlank()) message.put("previous_text", textBefore.takeLast(50))
-        first = false
-        if (commit) {
-            commitsSent++
-            bytesSinceCommit = 0
+    private fun commit() {
+        lastCommit = recording.size
+        commits.addLast(lastCommit)
+    }
+
+    /** Sends what the service hasn't had, a second at a time. */
+    @Synchronized
+    private fun send() {
+        while (live && !waiting) {
+            val commit = commits.getOrNull(commitsSent)
+            val end = minOf(sent + BYTES_PER_SECOND, commit ?: recording.size)
+            if (end == sent && commit != sent) return
+            val message = JSONObject()
+                .put("message_type", "input_audio_chunk")
+                .put("audio_base_64", Base64.encodeToString(recording.slice(sent, end), Base64.NO_WRAP))
+                .put("commit", commit == end)
+                .put("sample_rate", SAMPLE_RATE)
+            val context = textBefore + settled.text
+            if (firstChunk && context.isNotBlank()) message.put("previous_text", context.takeLast(50))
+            firstChunk = false
+            socket?.send(message.toString())
+            if (commit == end) commitsSent++
+            val length = end - sent
+            sent = end
+            // Catching up goes at eight times the speed of speech: the service can't take it all at once.
+            if (length == BYTES_PER_SECOND) {
+                waiting = true
+                scope.launch {
+                    delay(125)
+                    waiting = false
+                    send()
+                }
+            }
         }
-        socket?.send(message.toString())
     }
 
+    @Synchronized
     override fun onMessage(webSocket: WebSocket, text: String) {
+        if (webSocket !== socket) return
         val message = try {
             JSONObject(text)
         } catch (_: JSONException) {
             return
         }
         when (val type = message.optString("message_type")) {
+            "session_started" -> {
+                adopt(message)
+                lastSegment = -1
+                sessionStart = settled.upTo
+                firstChunk = true
+                goOnFrom(sessionStart)
+            }
+            "session_resumed" -> {
+                adopt(message)
+                message.optJSONObject("last_committed_transcript")?.let(::settle)
+                val position = (message.optDouble("audio_position_seconds", 0.0) * SAMPLE_RATE).roundToInt() * 2
+                val from = (sessionStart + position).coerceIn(settled.upTo, recording.size)
+                while (commits.isNotEmpty() && commits.first() <= from) commits.removeFirst()
+                firstChunk = position == 0
+                goOnFrom(from)
+            }
             "partial_transcript" -> {
+                attempts = 0
                 val partial = message.optString("text")
-                if (partial.isNotBlank()) onPartial(synchronized(this) { join(committed.toString(), partial) })
+                if (partial.isNotBlank()) onText(settled.and(partial, 0).text)
             }
-            "committed_transcript" -> answered(message.optString("text"))
+            "committed_transcript" -> {
+                attempts = 0
+                settle(message)
+            }
             // Nothing was said since the last commit.
-            "insufficient_audio_activity", "commit_throttled" -> answered("")
-            else -> if (message.has("error")) {
-                result.completeExceptionally(IOException("$type: ${message.optString("error")}"))
-            }
+            "insufficient_audio_activity", "commit_throttled" -> settle(JSONObject())
+            "auth_error", "quota_exceeded", "unaccepted_terms", "invalid_request" -> refused(IOException(type))
         }
     }
 
-    private fun answered(text: String) = synchronized(this) {
-        commitsAnswered++
-        val all = join(committed.toString(), text)
-        committed.setLength(0)
-        committed.append(all)
-        if (finishing && commitsAnswered >= commitsSent) result.complete(all)
+    private fun adopt(message: JSONObject) {
+        val token = message.optString("resume_token")
+        resume = if (token.isEmpty()) null else message.optString("session_id") to token
     }
 
+    private fun goOnFrom(position: Int) {
+        sent = position
+        commitsSent = 0
+        live = true
+        send()
+        completeIfDone()
+    }
+
+    private fun settle(message: JSONObject) {
+        val segment = message.optInt("segment_index", lastSegment + 1)
+        if (segment <= lastSegment) return
+        lastSegment = segment
+        settled = settled.and(message.optString("text"), commits.removeFirstOrNull() ?: sent)
+        commitsSent = maxOf(0, commitsSent - 1)
+        completeIfDone()
+    }
+
+    private fun completeIfDone() {
+        if (finishing && commits.isEmpty()) result.complete(settled.text)
+    }
+
+    private fun refused(error: IOException) {
+        if (closed || result.isCompleted) return
+        result.completeExceptionally(error)
+        live = false
+        if (!finishing) onRefused()
+    }
+
+    @Synchronized
     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-        result.completeExceptionally(IOException(response?.let { "HTTP ${it.code}" } ?: t.message, t))
+        if (webSocket !== socket) return
+        val code = response?.code
+        if (code != null && code in 400..499 && code != 408 && code != 429) refused(HttpError(code, response.headers)) else dropped(t)
     }
 
+    @Synchronized
     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-        result.completeExceptionally(IOException("Closed: $code $reason"))
         webSocket.close(1000, null)
+        if (webSocket === socket) dropped(IOException("Closed: $code $reason"))
     }
 
-    private fun join(a: String, b: String) = listOf(a.trim(), b.trim()).filter(String::isNotEmpty).joinToString(" ")
+    private fun dropped(cause: Throwable) {
+        live = false
+        socket = null
+        if (closed || result.isCompleted) return
+        if (++attempts > MAX_ATTEMPTS) {
+            // The take goes on without it: the recording is sent in one piece at the end.
+            result.completeExceptionally(IOException(cause.message, cause))
+            return
+        }
+        scope.launch {
+            delay(200L shl (attempts - 1))
+            open()
+        }
+    }
 
-    companion object {
-        const val QUIET = 0.01f
+    private companion object {
+        /** Of the loudest there has been. */
+        const val QUIET = 0.15f
+        /** Tenths of a second. */
+        const val PAUSE = 4
+        const val MAX_ATTEMPTS = 6
     }
 }
 
-/** The second chance: the whole recording in one request, for when the live connection dropped. */
-suspend fun transcribeRecording(
-    http: OkHttpClient, apiKey: String, language: String, terms: List<String>, pcm: ByteArray,
-): String {
+/** The second chance, for when the live connection failed: what it hadn't settled, in one request. */
+suspend fun transcribeRest(speech: Speech, recording: Recording, settled: Settled): String {
+    val pcm = recording.slice(settled.upTo)
+    // The service takes nothing shorter than a tenth of a second.
+    if (pcm.size < BYTES_PER_SECOND / 10) return settled.text
     val body = MultipartBody.Builder().setType(MultipartBody.FORM)
         .addFormDataPart("model_id", "scribe_v3")
         .addFormDataPart("file_format", "pcm_s16le_16")
         .addFormDataPart("tag_audio_events", "false")
         .addFormDataPart("no_verbatim", "true")
         .apply {
-            if (language.isNotEmpty()) addFormDataPart("language_code", language)
-            terms.forEach { addFormDataPart("keyterms", it) }
+            if (speech.language.isNotEmpty()) addFormDataPart("language_code", speech.language)
+            speech.terms.forEach { addFormDataPart("keyterms", it) }
         }
         .addFormDataPart("file", "take.pcm", pcm.toRequestBody("application/octet-stream".toMediaType()))
         .build()
-    val request = Request.Builder().url("https://api.elevenlabs.io/v1/speech-to-text")
-        .header("xi-api-key", apiKey).post(body).build()
-    val reply = http.newCall(request).reply()
+    val request = Request.Builder().url("${speech.base}/v1/speech-to-text").header("xi-api-key", speech.apiKey).post(body).build()
+    // Enough for a slow connection, about 100 kB a second.
+    val http = speech.http.newBuilder().callTimeout(15_000L + pcm.size / 100, TimeUnit.MILLISECONDS).build()
+    val reply = try {
+        http.newCall(request).reply()
+    } catch (e: IOException) {
+        if (e is HttpError && e.code < 500) throw e
+        delay(1_000)
+        http.newCall(request).reply()
+    }
     return try {
-        JSONObject(reply.body).getString("text").trim()
+        settled.and(JSONObject(reply.body).getString("text"), recording.size).text
     } catch (e: JSONException) {
         throw IOException(e)
     }

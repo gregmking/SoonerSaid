@@ -50,8 +50,9 @@ its button and type into the field you're using. It never reads password fields.
 ## How it works
 
 1. `DictationService`, an accessibility service, puts the button on the keyboard (`KeyboardBar`).
-2. Speech goes to ElevenLabs Scribe while you talk (`Transcriber`). If the connection drops, the whole recording is sent
-   again.
+2. Speech goes to ElevenLabs Scribe while you talk (`Transcriber`). The `Recording` leads: if the
+   connection drops, it is opened again and goes on from the last words the service had. If that fails too, the part
+   that is missing is sent in one piece. A recording that can't be sent at all is kept until it can.
 3. With a Groq key, a language model turns the transcript into clean text (`Cleaner`). It is told where the text goes: what
    is around the cursor, and what kind of field it is (`Place`). The request goes out during pauses, so the answer is
    often ready when you finish (`FormatAhead`), as long as the plan has requests to spare (`Budget`).

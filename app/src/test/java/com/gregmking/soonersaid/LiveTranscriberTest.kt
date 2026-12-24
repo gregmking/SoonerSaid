@@ -1,0 +1,221 @@
+package com.gregmking.soonersaid
+
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.OkHttpClient
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Against a stand-in for the service that keeps to its documented protocol. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class LiveTranscriberTest {
+    private val server = MockWebServer()
+    private val scope = CoroutineScope(Dispatchers.Default)
+    private val connections = CopyOnWriteArrayList<Connection>()
+    private val texts = CopyOnWriteArrayList<String>()
+    private var refusals = 0
+    private val recording = Recording()
+    private val live by lazy { LiveTranscriber(speech(), recording, "Dear Ana, ", scope, { texts += it }, { refusals++ }) }
+
+    /** One connection as the service sees it. [greeting] is what it says first. */
+    private inner class Connection(val request: RecordedRequest, val greeting: List<JSONObject>) : WebSocketListener() {
+        lateinit var socket: WebSocket
+        val audio = ByteArrayOutputStream()
+        val commits = CopyOnWriteArrayList<Int>()
+        val previousText = CopyOnWriteArrayList<String>()
+        var answer: ((Int) -> JSONObject?) = { null }
+
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            socket = webSocket
+            greeting.forEach { webSocket.send(it.toString()) }
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            val message = JSONObject(text)
+            audio.write(Base64.decode(message.getString("audio_base_64"), Base64.NO_WRAP))
+            message.optString("previous_text").takeIf(String::isNotEmpty)?.let(previousText::add)
+            if (message.getBoolean("commit")) {
+                commits += audio.size()
+                answers(commits.size)?.let { webSocket.send(it.toString()) }
+            }
+        }
+    }
+
+    private var greetings: (Int) -> List<JSONObject> = { listOf(started("s$it")) }
+    private var answers: (Int) -> JSONObject? = { null }
+
+    private fun started(id: String) = JSONObject().put("message_type", "session_started").put("session_id", id).put("resume_token", "token-$id")
+    private fun committed(segment: Int, text: String) =
+        JSONObject().put("message_type", "committed_transcript").put("segment_index", segment).put("text", text)
+
+    private fun speech() = Speech(OkHttpClient(), "key", "en", listOf("Siobhan"), server.url("").toString().trimEnd('/'))
+
+    @Before fun start() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val connection = Connection(request, greetings(connections.size))
+                connections += connection
+                return MockResponse.Builder().webSocketUpgrade(connection).build()
+            }
+        }
+        server.start()
+    }
+
+    @After fun stop() {
+        live.close()
+        server.close()
+    }
+
+    private fun until(what: String, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (!condition()) {
+            assertTrue("Waited too long until $what", System.currentTimeMillis() < end)
+            Thread.sleep(5)
+        }
+    }
+
+    /** Tenths of a second of sound. Each byte differs from its neighbors, so a gap or a repeat would show. */
+    private fun speak(tenths: Int, level: Float = 0.1f) = repeat(tenths) {
+        recording.add(ByteArray(BYTES_PER_SECOND / 10) { ((recording.size + it) * 31 / 7).toByte() })
+        live.added(level)
+    }
+
+    @Test fun `sends everything, whenever the connection comes`() = runBlocking {
+        answers = { committed(0, "Hello there.") }
+        speak(3)
+        live.open()
+        speak(12)
+        assertEquals("Hello there.", live.finish())
+        val connection = connections.single()
+        assertArrayEquals(recording.slice(0), connection.audio.toByteArray())
+        assertEquals(listOf("Dear Ana, "), connection.previousText.toList())
+        val url = connection.request.url
+        assertEquals("true", url.queryParameter("no_verbatim"))
+        assertEquals("Siobhan", url.queryParameter("keyterms"))
+        assertNull(connection.request.headers["xi-session-id"])
+    }
+
+    @Test fun `goes on where the service left off after a drop`() = runBlocking {
+        greetings = { n ->
+            listOf(
+                if (n == 0) started("a") else JSONObject().put("message_type", "session_resumed").put("session_id", "a")
+                    .put("resume_token", "next").put("audio_position_seconds", 0.5),
+            )
+        }
+        live.open()
+        speak(10)
+        until("the audio is there") { connections.isNotEmpty() && connections[0].audio.size() == recording.size }
+        connections[0].socket.close(1001, null)
+        speak(5)
+        until("it is back") { connections.size == 2 && connections[1].audio.size() > 0 }
+        answers = { committed(0, "All of it.") }
+        assertEquals("All of it.", live.finish())
+        assertEquals("a", connections[1].request.headers["xi-session-id"])
+        assertEquals("token-a", connections[1].request.headers["xi-resume-token"])
+        assertEquals("-1", connections[1].request.headers["xi-resume-last-segment-index"])
+        assertArrayEquals(recording.slice(BYTES_PER_SECOND / 2), connections[1].audio.toByteArray())
+        assertTrue(connections[1].previousText.isEmpty())
+    }
+
+    @Test(timeout = 60_000) fun `starts over after the last settled text when the service has forgotten`() = runBlocking {
+        answers = { n -> committed(n - 1, if (connections.size == 1) "The first part." else "And the rest.") }
+        live.open()
+        speak(210)
+        speak(4, level = 0f)
+        until("the first part is settled") { live.settled.upTo > 0 }
+        assertEquals(Settled("The first part.", 214 * BYTES_PER_SECOND / 10), live.settled)
+        connections[0].socket.close(1001, null)
+        speak(5)
+        until("it is back") { connections.size == 2 }
+        assertEquals("The first part. And the rest.", live.finish())
+        assertArrayEquals(recording.slice(live.settled.upTo - BYTES_PER_SECOND / 2), connections[1].audio.toByteArray())
+        assertEquals(listOf("Dear Ana, The first part.".takeLast(50)), connections[1].previousText.toList())
+    }
+
+    @Test(timeout = 60_000) fun `settles text in a pause, not between two words`() {
+        live.open()
+        speak(205)
+        speak(3, level = 0f)
+        speak(5)
+        until("the audio is there") { connections.isNotEmpty() && connections[0].audio.size() == recording.size }
+        assertEquals(0, connections[0].commits.size)
+        speak(4, level = 0f)
+        until("it is settled") { connections[0].commits.size == 1 }
+        assertEquals(recording.size, connections[0].commits.single())
+    }
+
+    @Test fun `a very short take is long enough to be settled`() = runBlocking {
+        answers = { committed(0, "Yes.") }
+        live.open()
+        speak(1)
+        assertEquals("Yes.", live.finish())
+        assertEquals(BYTES_PER_SECOND * 3 / 10, connections[0].commits.single())
+    }
+
+    @Test fun `says so when the service refuses`() {
+        greetings = { listOf(JSONObject().put("message_type", "quota_exceeded").put("error", "No credit left")) }
+        live.open()
+        speak(2)
+        until("it is refused") { refusals == 1 }
+        assertTrue(runCatching { runBlocking { live.finish() } }.isFailure)
+        assertEquals(1, connections.size)
+    }
+
+    @Test fun `text so far is shown with what is settled`() {
+        live.open()
+        speak(2)
+        until("it is connected") { connections.isNotEmpty() && connections[0].audio.size() > 0 }
+        connections[0].socket.send(committed(0, "One.").toString())
+        connections[0].socket.send(committed(0, "One.").toString()) // again, after a resume
+        connections[0].socket.send(JSONObject().put("message_type", "partial_transcript").put("text", "Two").toString())
+        until("it is shown") { texts.isNotEmpty() }
+        assertEquals("One. Two", texts.last())
+    }
+
+    @Test fun `the rest is sent in one piece, and once more if that fails`() = runBlocking {
+        var requests = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                assertTrue(request.body!!.size in BYTES_PER_SECOND.toLong()..BYTES_PER_SECOND + 2_000L)
+                return if (requests++ == 0) MockResponse.Builder().code(503).build() else MockResponse.Builder().body("""{"text":"The rest."}""").build()
+            }
+        }
+        recording.add(ByteArray(3 * BYTES_PER_SECOND))
+        val text = withTimeout(10_000) { transcribeRest(speech(), recording, Settled("The start.", 2 * BYTES_PER_SECOND)) }
+        assertEquals("The start. The rest.", text)
+        assertEquals(2, requests)
+        // Nothing is left to send.
+        assertEquals("All.", transcribeRest(speech(), recording, Settled("All.", recording.size)))
+    }
+
+    @Test fun `a recording survives in a file`() {
+        val file = java.io.File.createTempFile("take", ".pcm").apply { delete() }
+        assertNull(Recording.read(file))
+        repeat(400) { recording.add(ByteArray(3200) { byte -> byte.toByte() }) }
+        recording.save(file)
+        assertArrayEquals(recording.slice(0), Recording.read(file)!!.slice(0))
+        file.delete()
+    }
+}
