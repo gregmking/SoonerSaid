@@ -31,7 +31,7 @@ def message(case):
 def ask(case, model):
     body = {
         "model": model, "temperature": 0,
-        "reasoning_effort": "low" if model.endswith("20b") else "medium", "max_completion_tokens": 2048 + len(case["transcript"]),
+        "reasoning_effort": "low" if model.endswith("-20b") else "medium", "max_completion_tokens": 2048 + len(case["transcript"]),
         "messages": [{"role": "system", "content": PROMPT}, {"role": "user", "content": message(case)}],
     }
     request = urllib.request.Request(
