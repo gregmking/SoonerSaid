@@ -44,12 +44,12 @@ class Cleaner(
 
     fun allowsGuess(text: String) = models.first().second.allowsGuess(text)
 
-    /** The text as it should be typed, or null when no model gave a usable answer. */
-    suspend fun clean(apiKey: String, transcript: String, terms: List<String>, place: Place): String? {
+    /** The text as it should be typed, or null when no model gave a usable answer. For a [guess], [allowsGuess] is asked first. */
+    suspend fun clean(apiKey: String, transcript: String, terms: List<String>, place: Place, guess: Boolean = false): String? {
         val started = SystemClock.elapsedRealtime()
         var doubtful: String? = null
         for ((model, budget) in models) {
-            if (!budget.open) continue
+            if (!budget.open || guess && !budget.allowsGuess(transcript)) continue
             val answer = try {
                 ask(apiKey, model, budget, transcript, terms, place)
             } catch (e: HttpError) {

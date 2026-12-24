@@ -134,6 +134,19 @@ class CleanerTest {
         assertFalse(cleaner.allowsGuess("hello"))
     }
 
+    @Test fun `a guess doesn't use up the second model either`() {
+        fun left(requests: Int) = arrayOf("x-ratelimit-limit-requests" to "100", "x-ratelimit-remaining-requests" to "$requests")
+        val said = "Can you pick up the kids from school today. Scratch that. I'll get them."
+        fun guess() = runBlocking { cleaner.clean("key", said, emptyList(), Place(), guess = true) }
+        answer("I'll get them.", *left(90)); answer("I'll get them.", *left(40))
+        assertEquals("I'll get them.", guess())
+        answer("I'll get them.", *left(89))
+        assertNull(guess())
+        assertEquals(3, server.requestCount)
+        answer("I'll get them.", *left(88)); answer("I'll get them.", *left(39))
+        assertEquals("I'll get them.", clean(said))
+    }
+
     @Test fun `fields are described in words`() {
         fun field(type: Int, action: Int = 0, hint: String? = null) = EditorInfo().apply {
             packageName = "com.app"; inputType = type; imeOptions = action; hintText = hint

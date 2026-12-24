@@ -59,8 +59,9 @@ its button and type into the field you're using. It never reads password fields.
 2. Speech goes to ElevenLabs Scribe while you talk (`Transcriber`). When the service thinks you are done, the
    text is settled right away, so there is often nothing left to wait for when you tap. The `Recording` leads: if the
    connection drops, it is opened again and goes on from the last words the service had. If that fails too, the part
-   that is missing is sent in one piece, or to Groq when ElevenLabs won't have it (`Backup`). A recording that can't be sent at all is saved (`History`)
-   and sent once there is a connection, while the button is free for the next one.
+   that is missing is sent in one piece, or to Groq when ElevenLabs won't have it (`Backup`). A recording that can't be
+   sent at all is saved (`History`) and sent once there is a connection (`Outbox`), while the button is free for the next
+   one.
 3. With a Groq key, a language model turns the transcript into clean text (`Cleaner`). It is told where the text goes: what
    is around the cursor, and what kind of field it is (`Place`). The request goes out during pauses, so the answer is
    often ready when you finish (`FormatAhead`), as long as the plan has requests to spare (`Budget`).

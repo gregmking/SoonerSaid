@@ -36,12 +36,28 @@ class GroqSpeech(private val apiKey: String, private val base: String = "https:/
     suspend fun transcribe(speech: Speech, recording: Recording, settled: Settled): String {
         val pcm = recording.slice(settled.upTo)
         if (pcm.size < BYTES_PER_SECOND / 10) return settled.text
+        val language = speech.languages.singleOrNull()
+        val reply = try {
+            ask(speech, pcm, language)
+        } catch (e: HttpError) {
+            // It knows fewer languages than ElevenLabs, and some by another code. Then it works out which one it is.
+            if (language == null || e.code != 400) throw e
+            ask(speech, pcm, null)
+        }
+        return try {
+            settled.and(heard(JSONObject(reply.body)), recording.size).text
+        } catch (e: JSONException) {
+            throw IOException(e)
+        }
+    }
+
+    private suspend fun ask(speech: Speech, pcm: ByteArray, language: String?): Reply {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("model", "whisper-large-v3-turbo")
             .addFormDataPart("response_format", "verbose_json")
             .addFormDataPart("temperature", "0")
             .apply {
-                speech.languages.singleOrNull()?.let { addFormDataPart("language", it) }
+                if (language != null) addFormDataPart("language", language)
                 // It takes 224 tokens of these.
                 val terms = speech.terms.joinToString(", ").take(500)
                 if (terms.isNotEmpty()) addFormDataPart("prompt", terms)
@@ -50,12 +66,7 @@ class GroqSpeech(private val apiKey: String, private val base: String = "https:/
             .build()
         val request = Request.Builder().url("$base/audio/transcriptions").header("Authorization", "Bearer $apiKey").post(body).build()
         val http = speech.http.newBuilder().callTimeout(15_000L + pcm.size / 100, TimeUnit.MILLISECONDS).build()
-        val reply = http.newCall(request).reply()
-        return try {
-            settled.and(heard(JSONObject(reply.body)), recording.size).text
-        } catch (e: JSONException) {
-            throw IOException(e)
-        }
+        return http.newCall(request).reply()
     }
 
     /** Whisper makes up a few words when no one speaks, but says that it doubts them. The limits are its makers' own. */
