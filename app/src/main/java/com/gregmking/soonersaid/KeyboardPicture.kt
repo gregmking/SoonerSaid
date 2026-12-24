@@ -1,6 +1,7 @@
 package com.gregmking.soonersaid
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Rect
 import android.graphics.Region
 import android.hardware.display.DisplayManager
 import android.os.Build
@@ -61,6 +62,36 @@ class KeyboardPicture(private val service: AccessibilityService, width: Int, hei
     private fun change(what: SurfaceControl.Transaction.(SurfaceControl) -> Unit) = SurfaceControl.Transaction().use {
         it.what(content.surfaceControl)
         it.apply()
+    }
+}
+
+/**
+ * Where the keyboard is within its window. That stays the same while the window slides, but Android tells of the two at
+ * different moments, so they are only compared once both have stopped.
+ */
+class Nook {
+    /** Pixels from the top left of the window. Null until it is known. */
+    var keyboard: Rect? = null
+        private set
+    private var width = 0
+    private var height = 0
+
+    /** Returns whether everything stood still. Until then, with [guess], a window that is new is taken to be all keyboard. */
+    fun look(keyboard: Rect, window: Rect, screen: Rect, guess: Boolean): Boolean {
+        val still = !isSliding(keyboard, screen) && !isSliding(window, screen) && !keyboard.isEmpty && window.contains(keyboard)
+        if (still) {
+            this.keyboard = Rect(keyboard).apply { offset(-window.left, -window.top) }
+        } else if (this.keyboard == null || window.width() != width || window.height() != height) {
+            this.keyboard = if (guess) Rect(0, 0, window.width(), window.height()) else null
+        }
+        width = window.width()
+        height = window.height()
+        return still
+    }
+
+    companion object {
+        /** A keyboard comes from below the screen, and leaves that way. */
+        fun isSliding(what: Rect, screen: Rect) = what.bottom > screen.bottom
     }
 }
 

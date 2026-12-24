@@ -199,9 +199,8 @@ class DictationService : AccessibilityService() {
             scope.launch { outbox.send() }
         }
     }
-    private var attaching: Job? = null
-    /** The keyboard's window, and where the keyboard is in it. Null while it is closed. */
-    private var attachedTo: Pair<Int, Rect>? = null
+    /** The keyboard's window, and where the keyboard is on the screen. Null while it is closed. */
+    private var lastFound: Pair<Int, Rect>? = null
     private var generation = 0
     private var field: EditorInfo? = null
 
@@ -235,7 +234,10 @@ class DictationService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             // Comes just before the keyboard starts to slide in. Android tells the rest once it has stopped.
-            if (isKeyboard(event)) attach(event.windowId, opening = true) { event.source }
+            if (isKeyboard(event)) {
+                bar.opening(event.windowId)
+                find(event.windowId) { event.source }
+            }
             return
         }
         updateBar()
@@ -267,13 +269,12 @@ class DictationService : AccessibilityService() {
         Secure.getString(contentResolver, Secure.DEFAULT_INPUT_METHOD).orEmpty().startsWith("${event.packageName}/")
 
     /** The keyboard is asked where its window is, which it may be too busy to say at once. */
-    private fun attach(windowId: Int, opening: Boolean, content: () -> AccessibilityNodeInfo?) {
-        attaching?.cancel()
-        attaching = scope.launch {
+    private fun find(windowId: Int, content: () -> AccessibilityNodeInfo?) {
+        scope.launch {
             val frame = withContext(Dispatchers.IO) {
                 content()?.takeIf(AccessibilityNodeInfo::refresh)?.let { node -> Rect().also(node::getBoundsInScreen) }
             }
-            if (frame != null && !frame.isEmpty) bar.attach(windowId, frame, opening)
+            if (frame != null && !frame.isEmpty) bar.found(windowId, frame)
         }
     }
 
@@ -282,11 +283,8 @@ class DictationService : AccessibilityService() {
         val keyboard = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         keyboard?.getBoundsInScreen(bounds)
         val found = keyboard?.takeUnless { bounds.isEmpty }?.let { it.id to bounds }
-        if (found != attachedTo) {
-            val another = found != null && attachedTo != null && found.first != attachedTo?.first
-            attachedTo = found
-            if (found != null) attach(found.first, opening = another) { keyboard.root }
-        }
+        val moved = found != lastFound
+        lastFound = found
         bar.allow(!isPassword(field?.inputType ?: 0))
         when {
             // A keyboard that closes in the middle of a take leaves the bar where it was.
@@ -294,6 +292,7 @@ class DictationService : AccessibilityService() {
             state == State.Idle && isPassword(field?.inputType ?: 0) -> bar.hide()
             else -> bar.show(bounds)
         }
+        if (found != null && moved) find(found.first) { keyboard.root }
     }
 
     private fun pressed() {

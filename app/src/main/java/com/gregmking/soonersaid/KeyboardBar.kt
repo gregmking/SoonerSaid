@@ -135,8 +135,9 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     private var picture: KeyboardPicture? = null
     private val sighting = Sighting()
-    /** The keyboard's window, which can be larger than the keyboard. */
-    private var frame = Rect()
+    private val nook = Nook()
+    /** The window that was last given the picture, since the keyboard opened. */
+    private var holder: Int? = null
     private var allowed = true
 
     init {
@@ -146,6 +147,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     fun show(keyboardBounds: Rect) {
         keyboard = Rect(keyboardBounds)
+        fade()
         colors()
         place()
         if (!attached) {
@@ -158,18 +160,28 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         if (attached) windows.removeView(root)
         attached = false
         sighting.closed()
+        holder = null
         fade()
     }
 
-    /** Puts the picture of the button in the keyboard's window, which is at [frame]. It is [opening] if it wasn't there before. */
-    fun attach(windowId: Int, frame: Rect, opening: Boolean) {
+    /** The keyboard's window is about to slide in. Where the keyboard is in it was found out the last time. */
+    fun opening(windowId: Int) {
+        sighting.reopened()
+        holder = null
+        if (nook.keyboard != null) attach(windowId, retry = false)
+        fade()
+    }
+
+    /** Puts the picture of the button in the keyboard's window, which was at [frame] a moment ago. */
+    fun found(windowId: Int, frame: Rect) {
+        val still = nook.look(keyboard, frame, screen(), guess = !hasThreeButtons())
+        if (nook.keyboard != null) attach(windowId, retry = still && !sighting.reliable)
+        fade()
+    }
+
+    /** Android keeps a note of every time this is done, so it isn't done more often than needed. */
+    private fun attach(windowId: Int, retry: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-        this.frame = Rect(frame)
-        // A keyboard that is only just opening is most likely where it was the last time.
-        if (keyboard.isEmpty || !frame.contains(keyboard)) {
-            if (hasThreeButtons()) return
-            keyboard = Rect(frame)
-        }
         val picture = picture ?: KeyboardPicture(service, BUTTON_WIDTH.dp(), HEIGHT.dp()) {
             sighting.changed(it, covered = attached)
             fade()
@@ -178,11 +190,11 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
             show(allowed)
             picture = this
         }
-        if (opening) sighting.reopened()
         colors()
-        place()
-        if (!sighting.reliable) picture.attach(windowId)
-        fade()
+        placePicture()
+        if (holder == windowId && !retry) return
+        holder = windowId
+        picture.attach(windowId)
     }
 
     /** Not over a password. */
@@ -198,10 +210,16 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         picture = null
     }
 
-    /** The button isn't drawn where its picture is, or it would stay behind when the keyboard closes. It still takes the taps. */
+    /**
+     * The button isn't drawn where its picture is, or it would stay behind when the keyboard closes. Nor while the
+     * keyboard slides, which it can't keep up with. It still takes the taps.
+     */
     private fun fade() {
-        main.alpha = if (sighting.reliable && !expanded) 0f else 1f
+        val leftToPicture = sighting.reliable || picture != null && Nook.isSliding(keyboard, screen())
+        main.alpha = if (leftToPicture && !expanded) 0f else 1f
     }
+
+    private fun screen() = windows.currentWindowMetrics.bounds
 
     fun idle() = set(null)
 
@@ -308,14 +326,21 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         params.width = if (!expanded) BUTTON_WIDTH.dp() else if (message) most else min(most, WRITING_WIDTH.dp())
         // The bar opens where the button is, as far as there is room.
         params.x = keyboard.left + MARGIN.dp() + if (expanded) x.dp().coerceIn(0, most - params.width) else x.dp()
-        params.y = y.dp() + if (hasThreeButtons()) keyboard.top - (HEIGHT + 4).dp() else keyboard.bottom - (HEIGHT + LIFT).dp()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            picture?.move(keyboard.left + MARGIN.dp() + x.dp() - frame.left, params.y - frame.top)
-        }
+        params.y = y.dp() + top(keyboard)
         if (expanded) params.y -= RIM.dp()
         params.height = if (expanded) BAR_HEIGHT.dp() else HEIGHT.dp()
         if (attached) windows.updateViewLayout(root, params)
+        placePicture()
     }
+
+    private fun placePicture() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        val within = nook.keyboard ?: return
+        val (x, y) = settings.buttonOffset
+        picture?.move(within.left + MARGIN.dp() + x.dp(), y.dp() + top(within))
+    }
+
+    private fun top(keyboard: Rect) = if (hasThreeButtons()) keyboard.top - (HEIGHT + 4).dp() else keyboard.bottom - (HEIGHT + LIFT).dp()
 
     private fun hasThreeButtons() =
         windows.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0
