@@ -103,7 +103,7 @@ class Cleaner(
             .header("Authorization", "Bearer $apiKey")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
-        val limit = 2_000L + transcript.length
+        val limit = 3_000L + 2 * transcript.length
         val reply = http.newBuilder().callTimeout(limit, TimeUnit.MILLISECONDS).build().newCall(request).reply()
         budget.read(reply.headers)
         Requests.read(reply.headers, System.currentTimeMillis())?.let { onRequests(apiKey, model, it) }
