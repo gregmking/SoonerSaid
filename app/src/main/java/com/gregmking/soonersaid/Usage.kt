@@ -34,7 +34,7 @@ data class Credits(
         // An older plan of the same name has fewer credits, and other prices.
         val plan = plan?.takeIf { limit >= it.credits } ?: return null
         val minutes = left * plan.liveMinutes / plan.credits
-        return if (withWords) (minutes * LIVE_PRICE / (LIVE_PRICE + WORDS_PRICE)).toLong() else minutes
+        return if (withWords) minutes * LIVE_PRICE / (LIVE_PRICE + WORDS_PRICE) else minutes
     }
 
     /** From elevenlabs.io/pricing and /pricing/api in December 2026: what a month holds, in credits or in live transcription. */
@@ -51,9 +51,9 @@ data class Credits(
         .putOpt("renewsAt", renewsAt).put("billsExtra", billsExtra).put("readAt", readAt).toString()
 
     companion object {
-        /** Dollars an hour, live, and what is added for a list of names and terms. */
-        private const val LIVE_PRICE = 0.22
-        private const val WORDS_PRICE = 0.05
+        /** Cents an hour, live, and what is added for a list of names and terms. */
+        private const val LIVE_PRICE = 22
+        private const val WORDS_PRICE = 5
 
         fun fromJson(text: String): Credits? = try {
             JSONObject(text).run {
