@@ -49,8 +49,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -63,8 +66,13 @@ val Blue = Color(0xFF2438FF)
 val Pink = Color(0xFFFFC6DA)
 val Ink = Color(0xFF14161F)
 
-/** The one place to change the app's typeface. */
-private val AppFont: FontFamily = FontFamily.Default
+/** Schibsted Grotesk: one file that holds every weight. Its license is in assets/licenses. */
+@OptIn(ExperimentalTextApi::class)
+private val AppFont = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.Bold, FontWeight.Black).map {
+        Font(R.font.schibsted_grotesk, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight)))
+    },
+)
 
 class Palette(
     val ground: Color, val ink: Color, val soft: Color, val line: Color, val accent: Color, val field: Color,

@@ -53,6 +53,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.START // the newest words stay in view
         textSize = 15f
+        typeface = service.resources.getFont(R.font.schibsted_grotesk)
         setPadding(8.dp(), 0, 4.dp(), 0)
     }
     private val cancel = ImageButton(service).apply {

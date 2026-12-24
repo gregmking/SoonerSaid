@@ -18,7 +18,7 @@ with punctuation, capitals and layout put right. It never follows your words as 
 ## Look
 
 The mark is a pair of quote marks: the opening one starts a take, the closing one ends it. `ButtonLook` has the colors
-of the three button styles, `Look` those of the app and its shared parts, and its `AppFont` the typeface. `Setup` has
+of the three button styles, `Look` those of the app and its shared parts, and its `AppFont` the typeface (Schibsted Grotesk, under the SIL Open Font License). `Setup` has
 the guided setup, `Home` the main screen and settings. The tests draw every screen and bar into `app/build/screens`.
 The mockups are at https://claude.ai/artifact/KWwXKvFWsgz6RcGMLUVf9u (private).
 
