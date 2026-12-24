@@ -46,6 +46,24 @@ class FaithfulTest {
         refused("tell everybody hello", "Tell Marc hello.", "Marc")
     }
 
+    @Test fun `counted items may become a numbered list`() {
+        val spoken = "Here's the grocery list of things that I need to get. One bread, two milk, three eggs, four cheese."
+        ok(spoken, "Here's the grocery list of things that I need to get:\n1. Bread\n2. Milk\n3. Eggs\n4. Cheese")
+        ok("first we eat second we sleep", "1. We eat\n2. We sleep")
+        ok("number one bread and number two milk", "1. Bread\n2. Milk")
+        ok("milk, eggs, and bread", "- Milk\n- Eggs\n- Bread")
+        assertTrue(Faithful.countsAloud(spoken))
+        assertFalse(Faithful.countsAloud("one of my two friends".removePrefix("one of ")))
+    }
+
+    @Test fun `numbers that were not counted aloud are refused`() {
+        refused("milk eggs bread", "1. Milk\n2. Eggs\n3. Bread")
+        refused("one bread two milk three eggs", "1. Bread\n2. Eggs")
+        refused("get three eggs and two onions", "Get:\n3. Eggs\n2. Onions")
+        refused("salt and pepper", "Salt pepper")
+        refused("one bread two milk", "- Bread\n- Milk")
+    }
+
     @Test fun `long text is quick to check`() {
         val text = (1..5000).joinToString(" ") { "the the and to too" }
         ok(text, text.uppercase())

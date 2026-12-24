@@ -36,6 +36,20 @@ object Tidy {
         return out.toString().trim()
     }
 
+    private val listLine = Regex("""[ \t]*(?:-|\d+\.)[ \t].*""")
+
+    /** "Eggs" then "Cheese.": the full stop that ended the sentence goes when the items above have none. */
+    fun evenList(text: String): String {
+        val lines = text.lines().toMutableList()
+        for (i in 1 until lines.size) {
+            val endsList = i == lines.lastIndex || !listLine.matches(lines[i + 1])
+            if (endsList && listLine.matches(lines[i]) && listLine.matches(lines[i - 1]) && lines[i - 1].last().isLetterOrDigit()) {
+                lines[i] = lines[i].removeSuffix(".")
+            }
+        }
+        return lines.joinToString("\n")
+    }
+
     // Safe to put in lower case when they continue a sentence. Never names, and never "I".
     private val smallWords = setOf(
         "a", "an", "and", "are", "as", "at", "because", "but", "by", "for", "from", "if", "in", "is", "it", "of", "on",

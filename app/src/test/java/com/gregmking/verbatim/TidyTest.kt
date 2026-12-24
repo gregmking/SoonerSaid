@@ -20,6 +20,13 @@ class TidyTest {
         drops("Line one.\nLine two.", "Line one.\nLine two.")
     }
 
+    @Test fun `a list ends the way its items do`() {
+        assertEquals("Get:\n1. Eggs\n2. Cheese", Tidy.evenList("Get:\n1. Eggs\n2. Cheese."))
+        assertEquals("1. Call him.\n2. Pay it.", Tidy.evenList("1. Call him.\n2. Pay it."))
+        assertEquals("- a\n- b\n\nThat's all.", Tidy.evenList("- a\n- b.\n\nThat's all."))
+        assertEquals("Fine.", Tidy.evenList("Fine."))
+    }
+
     @Test fun `fits the text around it`() {
         assertEquals("Hello.", Tidy.fit("Hello.", "", ""))
         assertEquals(" Hello.", Tidy.fit("Hello.", "Hi.", ""))
