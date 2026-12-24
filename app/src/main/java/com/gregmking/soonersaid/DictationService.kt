@@ -45,6 +45,8 @@ class DictationService : AccessibilityService() {
         var loudest = 0f
         /** The microphone gave out before the user was done. */
         var cutShort = false
+        /** Why the service won't have this take. */
+        var refusal: HttpError? = null
 
         /** Null without a key: then the transcript is typed as it comes. */
         private val ahead = settings.groqKey.takeIf(String::isNotEmpty)?.let { FormatAhead(scope, cleaner::allowsGuess, ::clean) }
@@ -60,8 +62,12 @@ class DictationService : AccessibilityService() {
                     heard(text)
                 }
             },
-            // Sending the whole recording brings up what is wrong, and keeps it for when that is put right.
-            onRefused = { whileListening { finish() } },
+            onRefused = { error ->
+                scope.launch {
+                    refusal = error
+                    if (take === this@Take && state == State.Listening) stopRefused()
+                }
+            },
         )
         val recorder = Recorder(
             onChunk = { pcm, level ->
@@ -250,7 +256,17 @@ class DictationService : AccessibilityService() {
             bar.text("Listening…")
             bar.haptic()
             Log.i(TAG, "Listening after ${SystemClock.elapsedRealtime() - pressed} ms")
+            if (new.refusal != null) stopRefused()
         }
+    }
+
+    /** Says what is wrong at once, rather than after everything has been said. */
+    private fun stopRefused() {
+        val current = take ?: return
+        if (current.recording.seconds >= 2) return finish() // Worth keeping until it is put right.
+        val message = explain(current.refusal)
+        end()
+        problem(message)
     }
 
     private fun finish() {
@@ -279,7 +295,8 @@ class DictationService : AccessibilityService() {
             }
             current.live.close()
             val transcribed = SystemClock.elapsedRealtime()
-            if (text != null) deliver(current, text) else transcribeAgain(current)
+            // Nothing at all, though there was sound: worth a second opinion.
+            if (!text.isNullOrBlank()) deliver(current, text) else transcribeAgain(current)
             // Times only, never what was said.
             Log.i(TAG, "Take of ${current.recording.seconds} s: transcript after ${transcribed - stopped} ms, done after ${SystemClock.elapsedRealtime() - stopped} ms")
         }
@@ -294,21 +311,22 @@ class DictationService : AccessibilityService() {
 
     private suspend fun transcribeAgain(current: Take) {
         try {
-            deliver(current, transcribeRest(current.speech, current.recording, current.live.settled))
+            val settled = current.live.settled.takeIf { it.text.isNotBlank() } ?: Settled()
+            deliver(current, transcribeRest(current.speech, current.recording, settled))
         } catch (e: IOException) {
             Log.w(TAG, "Transcription failed: ${e.message}")
             // The recording is kept until it goes through or is dismissed, even if Android stops the app meanwhile.
             state = State.Failed
             withContext(Dispatchers.IO) { runCatching { current.recording.save(unsent) } }
-            bar.failed(
-                when ((e as? HttpError)?.code) {
-                    401, 403 -> "Check your ElevenLabs key"
-                    402, 429 -> "ElevenLabs limit reached"
-                    null -> "No connection"
-                    else -> "Couldn't transcribe"
-                },
-            )
+            bar.failed(explain(e))
         }
+    }
+
+    private fun explain(e: IOException?) = when ((e as? HttpError)?.code) {
+        401, 403 -> "Check your ElevenLabs key"
+        402, 429 -> "ElevenLabs limit reached"
+        null -> "No connection"
+        else -> "Couldn't transcribe"
     }
 
     private suspend fun deliver(current: Take, transcript: String) {

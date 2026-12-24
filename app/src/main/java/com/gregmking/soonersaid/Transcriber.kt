@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import okhttp3.Headers.Companion.headersOf
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -45,8 +46,8 @@ class LiveTranscriber(
     private val scope: CoroutineScope,
     /** All text so far, as it changes. */
     private val onText: (String) -> Unit,
-    /** The service won't have this take: a wrong key, or no credit left. */
-    private val onRefused: () -> Unit,
+    /** The key is wrong, or has no credit left. There is no use in going on. */
+    private val onRefused: (HttpError) -> Unit,
 ) : WebSocketListener() {
     private val http = speech.http.newBuilder().pingInterval(5, TimeUnit.SECONDS).build()
     private val result = CompletableDeferred<String>()
@@ -124,8 +125,9 @@ class LiveTranscriber(
             quietChunks++
         } else {
             quietChunks = 0
-            sound = true
         }
+        // Better to wait for nothing than to miss a word said softly.
+        if (level > loudest * FAINT) sound = true
         // The service settles text by itself at about 36 s. Doing it earlier, in a pause, avoids a cut inside a sentence.
         val seconds = (recording.size - lastCommit) / BYTES_PER_SECOND
         val pause = quietChunks >= PAUSE && sound
@@ -189,8 +191,10 @@ class LiveTranscriber(
                 waiting = true
                 scope.launch {
                     delay(125)
-                    waiting = false
-                    send()
+                    synchronized(this@LiveTranscriber) {
+                        waiting = false
+                        send()
+                    }
                 }
             }
         }
@@ -238,9 +242,10 @@ class LiveTranscriber(
                 settle(message)
                 onText(settled.text)
             }
-            // Nothing was said since the last commit.
-            "insufficient_audio_activity", "commit_throttled" -> settle(JSONObject())
-            "auth_error", "quota_exceeded", "unaccepted_terms", "invalid_request" -> refused(IOException(type))
+            "auth_error" -> refused(HttpError(401, headersOf()))
+            "quota_exceeded" -> refused(HttpError(402, headersOf()))
+            "unaccepted_terms", "invalid_request" -> refused(IOException(type))
+            // After any other error the service hangs up, and the connection is opened again.
         }
     }
 
@@ -274,7 +279,8 @@ class LiveTranscriber(
         if (closed || result.isCompleted) return
         result.completeExceptionally(error)
         live = false
-        if (!finishing) onRefused()
+        // Anything else may still go well in one piece at the end.
+        if (!finishing && error is HttpError && error.code in listOf(401, 402, 403)) onRefused(error)
     }
 
     @Synchronized
@@ -308,6 +314,7 @@ class LiveTranscriber(
     private companion object {
         /** Of the loudest there has been. */
         const val QUIET = 0.15f
+        const val FAINT = 0.05f
         /** Tenths of a second. */
         const val PAUSE = 4
         const val MAX_ATTEMPTS = 6
