@@ -19,9 +19,10 @@ Everything below goes over an encrypted connection, using your own keys and unde
 - **[ElevenLabs](https://elevenlabs.io/privacy-policy), when you dictate.** It receives your voice from when you tap the
   opening quote mark until you finish or cancel, up to 50 characters before the cursor, your language setting, and your
   list of names and terms.
-- **[Groq](https://groq.com/privacy-policy), only if you add a Groq key and leave paragraphs and lists on.** It receives
-  transcripts of 20 words or more, or shorter ones that sound like a list, and your list of names and terms. Parts of a
-  transcript may be sent while you are still talking.
+- **[Groq](https://groq.com/privacy-policy), only if you add a Groq key.** To clean up what you said and fit it in, it
+  receives the transcript, up to 300 characters before the cursor and 100 after it, the name of the app you are typing in,
+  the kind of field and its label, and your list of names and terms. Parts of a transcript may be sent while you are still
+  talking.
 
 Like any online service, both see your phone's IP address. How long they keep what you send, and what they use it for, is
 up to their terms and your account settings with them.
@@ -29,7 +30,7 @@ up to their terms and your account settings with them.
 ## The accessibility service
 
 Android calls Sooner Said's keyboard button an accessibility service. The app uses it to see when a keyboard is open, show
-the button on it, read the text next to the cursor so that spacing and capitals come out right, and type what you said.
+the button on it, read the text next to the cursor so that what you say fits in, and type what you said.
 Password fields are never read, and the button is hidden there. If a text field goes away before your words are ready, they
 are copied to the clipboard so you can paste them.
 
