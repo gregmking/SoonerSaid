@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -171,6 +172,7 @@ class DictationService : AccessibilityService() {
         val current = take ?: return
         state = State.Finishing
         bar.working()
+        val stopped = SystemClock.elapsedRealtime()
         work = scope.launch {
             withContext(Dispatchers.IO) { current.recorder.stop() }
             MicService.stop(this@DictationService)
@@ -189,7 +191,11 @@ class DictationService : AccessibilityService() {
                 null
             }
             current.live.close()
+            val transcribed = SystemClock.elapsedRealtime()
             if (text != null) deliver(current, text) else transcribeAgain(current)
+            // Times only, never what was said.
+            val seconds = current.audio.size() / BYTES_PER_SECOND
+            Log.i(TAG, "Take of $seconds s: transcript after ${transcribed - stopped} ms, done after ${SystemClock.elapsedRealtime() - stopped} ms")
         }
     }
 

@@ -131,7 +131,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     }
 
     private fun colors() {
-        val night = service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val night = settings.darkButton ?: (service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES)
         fun color(light: Int, dark: Int) = service.getColor(if (night) dark else light)
         val button = color(android.R.color.system_accent1_100, android.R.color.system_accent1_700)
         val onButton = color(android.R.color.system_accent1_900, android.R.color.system_accent1_100)
@@ -155,7 +156,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         val threeButtons = windows.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0
         val (x, y) = settings.buttonOffset
         params.x = keyboard.left + MARGIN.dp() + if (expanded) 0 else x.dp()
-        params.y = y.dp() + if (threeButtons) keyboard.top - (HEIGHT + 4).dp() else keyboard.bottom - (HEIGHT + 4).dp()
+        params.y = y.dp() + if (threeButtons) keyboard.top - (HEIGHT + 4).dp() else keyboard.bottom - (HEIGHT + LIFT).dp()
         params.width = if (expanded) keyboard.width() - 2 * MARGIN.dp() else BUTTON_WIDTH.dp()
         if (attached) windows.updateViewLayout(root, params)
     }
@@ -201,5 +202,6 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         const val BUTTON_WIDTH = 52
         const val HEIGHT = 40
         const val MARGIN = 20 // clear of rounded screen corners
+        const val LIFT = 8 // the strip is 48 dp tall on some phones, 60 on others
     }
 }

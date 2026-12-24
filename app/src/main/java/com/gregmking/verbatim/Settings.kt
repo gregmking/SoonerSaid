@@ -25,6 +25,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("drop_hesitations", true)
         set(value) = prefs.edit { putBoolean("drop_hesitations", value) }
 
+    /** Keyboards have themes of their own, and an app can't see which one is on: null follows the phone. */
+    var darkButton: Boolean?
+        get() = if (prefs.contains("dark_button")) prefs.getBoolean("dark_button", false) else null
+        set(value) = prefs.edit { if (value == null) remove("dark_button") else putBoolean("dark_button", value) }
+
     /** One word or name per line. */
     var dictionaryText: String
         get() = prefs.getString("dictionary", null).orEmpty()

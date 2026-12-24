@@ -26,6 +26,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -97,6 +100,21 @@ private fun SetupScreen() {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Leave out “um” and “uh” (English)", Modifier.weight(1f))
                 Switch(dropHesitations, { dropHesitations = it; settings.dropHesitations = it })
+            }
+
+            var darkButton by remember { mutableStateOf(settings.darkButton) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Button color, to suit your keyboard")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    val choices = listOf("Automatic" to null, "Light" to false, "Dark" to true)
+                    choices.forEachIndexed { index, (name, value) ->
+                        SegmentedButton(
+                            selected = darkButton == value,
+                            onClick = { darkButton = value; settings.darkButton = value },
+                            shape = SegmentedButtonDefaults.itemShape(index, choices.size),
+                        ) { Text(name) }
+                    }
+                }
             }
 
             var sample by rememberSaveable { mutableStateOf("") }
