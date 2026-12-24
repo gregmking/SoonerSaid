@@ -3,9 +3,9 @@ package com.gregmking.soonersaid
 import kotlin.math.abs
 
 /**
- * Tells a cleaned-up transcript from anything else a model might say. Wording and layout are the model's business; this
- * only catches it answering, obeying, summarizing or making things up, which all show in the same way: too much that
- * wasn't said, or too little of what was. There are no rules about particular words here, and there shouldn't be.
+ * Tells whether a cleaned-up transcript still has the speaker's own words. Punctuation and layout are the model's business;
+ * this catches it answering, obeying, rewording, shortening or making things up, which all show in the same way: too much
+ * that wasn't said, or too little of what was. There are no rules about particular words here, and there shouldn't be.
  *
  * tools/evaluate.py does the same. tools/checks.json holds what both have to say about a number of answers.
  */
@@ -36,19 +36,19 @@ object Sense {
         val known = heard + terms.flatMap(::words).map(::bare)
         // Figures may have been said as words, so they are looked at apart.
         val added = to.count { it !in known && !isFigure(it) && heard.none { said -> alike(said, it) } }
-        if (added > maxOf(1, to.size / 5)) return Verdict.Wrong
+        if (added > maxOf(1, to.size / 10)) return Verdict.Wrong
 
-        val left = to.toSet() + to.zipWithNext { a, b -> a + b }
-        val matches = from.toSet().associateWith { said -> said in left || left.any { alike(it, said) } }
-        val kept = from.count(matches::getValue)
+        val lost = lost(from, to)
+        val missing = lost.count { it }
         val newFigures = to.filter(::isFigure).toMutableList().apply { from.forEach(::remove) }
         // "$25" stands for three words: one for each digit, and one for the sign.
         val spelled = newFigures.sumOf(String::length) + if (newFigures.isEmpty()) 0 else cleaned.count { it in "$€£¥₹%°" }
-        if (kept == 0 && spelled < from.size) return Verdict.Wrong
+        if (missing == from.size && spelled < from.size) return Verdict.Wrong
 
-        val accounted = minOf(from.size, kept + spelled)
         val changed = newFigures.isNotEmpty() && from.any { isFigure(it) && it !in to } && !sameDigits(from, newFigures)
-        return if (accounted * 10 < from.size * 4 || longestGap(from, to) - spelled > LONG_GAP || changed) Verdict.Doubtful else Verdict.Fine
+        // Words lost here and there add up as well: that is how a shortened text looks.
+        val few = (missing - spelled) * 10 > from.size * 6 || missing - spelled > LONG_GAP + from.size / 12
+        return if (few || longestRun(lost) - spelled > LONG_GAP || changed) Verdict.Doubtful else Verdict.Fine
     }
 
     /** Whether two answers come down to the same, figures included: neither has a stretch of words the other lacks. */
@@ -57,7 +57,7 @@ object Sense {
         val b = words(other).map(::bare)
         if (a.filter(::isFigure).sorted() != b.filter(::isFigure).sorted()) return false
         return a.size + b.size == 0 ||
-            longestGap(a, b) <= 3 && longestGap(b, a) <= 3 && 4 * inOrder(a, b).count { it } >= a.size + b.size
+            longestRun(lost(a, b)) <= 3 && longestRun(lost(b, a)) <= 3 && 4 * inOrder(a, b).count { it } >= a.size + b.size
     }
 
     private fun isFigure(word: String) = word.first().isDigit()
@@ -69,19 +69,22 @@ object Sense {
         return figures.all { figure -> digits(figure).let { it in all || it.all { digit -> digit == '0' } } }
     }
 
-    /** The most words in a row of [from] that didn't make it into [to]. */
-    private fun longestGap(from: List<String>, to: List<String>): Int {
+    /** Which of [from]'s words didn't make it into [to]. What was said twice and is there once isn't lost. */
+    private fun lost(from: List<String>, to: List<String>): BooleanArray {
         // Another form of a word stands for the word itself. A word made of two is looked up as its first half.
         val said = from.toSet()
         val halves = from.zipWithNext { a, b -> a + b to a }.toMap()
         val forms = to.toSet().associateWith { word -> if (word in said) word else halves[word] ?: said.find { alike(it, word) } ?: word }
-        var gap = 0
-        var longest = 0
-        for (there in inOrder(from, to.map(forms::getValue))) {
-            gap = if (there) 0 else gap + 1
-            longest = maxOf(longest, gap)
-        }
-        return longest
+        val written = to.map(forms::getValue)
+        val there = inOrder(from, written)
+        val pairs = written.zipWithNext().toSet()
+        val again = from.zipWithNext().map { it in pairs }
+        return BooleanArray(from.size) { !there[it] && again.getOrNull(it - 1) != true && again.getOrNull(it) != true }
+    }
+
+    private fun longestRun(lost: BooleanArray): Int {
+        var run = 0
+        return lost.maxOfOrNull { run = if (it) run + 1 else 0; run } ?: 0
     }
 
     /** Which of [from]'s words are in the longest run of words, not necessarily side by side, that it shares with [to]. */

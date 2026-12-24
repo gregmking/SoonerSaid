@@ -87,7 +87,7 @@ fun Welcome(next: () -> Unit) {
             ) {
                 Title("Sooner Said", size = 72)
                 Text(
-                    "Talk, and it types what you said, cleaned up. It works with the keyboard you already use.",
+                    "Talk, and it types what you said, in your own words. It works with the keyboard you already use.",
                     fontSize = 20.sp, lineHeight = 28.sp,
                 )
                 Spacer(Modifier.height(4.dp))

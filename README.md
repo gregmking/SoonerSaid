@@ -4,7 +4,7 @@
 
 <h1 align="center">Sooner Said</h1>
 
-<p align="center">Dictation for the Android keyboard you already use.<br>It types what you said, cleaned up.</p>
+<p align="center">Dictation for the Android keyboard you already use.<br>It types what you said, in your own words.</p>
 
 <p align="center">
   <img src=".github/readme/welcome.png" width="200" alt="The welcome screen">
@@ -14,11 +14,12 @@
 </p>
 
 Sooner Said adds a quote mark button to the bottom left of your keyboard. Tap the opening mark, talk, and tap the
-closing one. What you said appears in the text field, the way you would have typed it.
+closing one. What you said appears in the text field, in your own words, properly written down.
 
-- **Clean text.** Filler and false starts go, grammar and punctuation are fixed, and longer dictation gets paragraphs and
-  lists. When you correct yourself, only the correction stays.
-- **Still what you said.** Ask a question and it types the question. Speech is never answered, obeyed or summed up.
+- **Your own words.** Nothing is reworded, shortened or summed up. Ask a question and it types the question: speech is never
+  answered or obeyed.
+- **Clean text.** Filler, stumbles and repeats go, and when you correct yourself, only the correction stays. Punctuation,
+  spelling and names are put right, and longer dictation gets paragraphs and lists.
 - **It fits in.** Dictate into the middle of a sentence, a search box or an email, and the text suits the spot.
 - **Your own keyboard.** There is no keyboard to switch to. The button comes and goes with the one you have.
 - **Quick.** Speech is transcribed while you talk, so there is little left to do when you finish.
@@ -66,7 +67,7 @@ its button and type into the field you're using. It never reads password fields.
 3. With a Groq key, a language model turns the transcript into clean text (`Cleaner`). It is told where the text goes: what
    is around the cursor, and what kind of field it is (`Place`). The request goes out during pauses, so the answer is
    often ready when you finish (`FormatAhead`), as long as the plan has requests to spare (`Budget`).
-4. `Sense` checks that the answer is still what was said, and not a reply to it or a summary. If it isn't, the second
+4. `Sense` checks that the answer still has your words, and isn't a reply, a rewording or a summary. If it fails, the second
    model is asked. When a lot is missing, both have to agree that you took it back. If neither helps, or Groq can't be
    reached, the transcript is typed as it is.
 5. `Tidy` puts a space on either side where one is needed.
@@ -78,7 +79,8 @@ report money spent, so the screen links to their own pages for that.
 
 ### Changing how text is cleaned up
 
-The models decide how text reads; the code decides nothing about words. So there are no lists of filler words, special
+The aim is what was said, word for word, without what the speaker didn't mean to say, and properly written down. A model
+does that; the code decides nothing about words. So there are no lists of filler words, special
 phrases or grammar rules in the Kotlin code, and there shouldn't be. To change how something comes out:
 
 1. Add what was said, and what should be typed, to [`tools/cases.json`](tools/cases.json).
