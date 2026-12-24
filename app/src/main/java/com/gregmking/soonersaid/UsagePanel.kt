@@ -134,8 +134,8 @@ private const val STALE = 10 * 60_000L
 
 private fun number(value: Long) = NumberFormat.getIntegerInstance().format(value)
 private fun at(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault())
-private fun date(time: Long) = DateTimeFormatter.ofPattern("MMM d").format(at(time))
-private fun time(time: Long) = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(at(time))
+fun date(time: Long) = DateTimeFormatter.ofPattern("MMM d").format(at(time))
+fun time(time: Long) = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(at(time))
 
 /** Rounded down, since it's an estimate: "25 min", "3 h 20 min", "18 hours". */
 fun length(minutes: Long) = when {

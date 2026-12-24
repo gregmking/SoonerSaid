@@ -3,6 +3,9 @@ package com.gregmking.soonersaid
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 
+/** The text next to the cursor, and what is selected. */
+data class Around(val before: String, val after: String, val selected: String = "")
+
 /** Where the text will go. The cleanup model reads this to fit its answer in; the app itself draws no conclusions from it. */
 data class Place(
     /** The text on either side of the cursor. Empty where the app doesn't tell. */
@@ -13,8 +16,8 @@ data class Place(
     val oneLine: Boolean = false,
 ) {
     companion object {
-        fun of(info: EditorInfo?, around: Pair<String, String>?) = Place(
-            around?.first.orEmpty(), around?.second.orEmpty(), info?.let(::describe).orEmpty(), info != null && isOneLine(info),
+        fun of(info: EditorInfo?, around: Around?) = Place(
+            around?.before.orEmpty(), around?.after.orEmpty(), info?.let(::describe).orEmpty(), info != null && isOneLine(info),
         )
 
         private fun isOneLine(info: EditorInfo) = info.inputType != InputType.TYPE_NULL &&

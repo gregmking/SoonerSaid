@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,12 +36,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Screen { Welcome, Microphone, Button, Blocked, Accounts, Try, Home, Words, Style, Languages }
+enum class Screen { Welcome, Microphone, Button, Blocked, Accounts, Try, Home, Recent, Words, Style, Languages }
 
 @Composable
 fun App(elevenLabs: String = ELEVENLABS) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
+    val history = remember { History.of(context) }
     var settingUp by rememberSaveable { mutableStateOf(!settings.setUp) }
     var screen by rememberSaveable { mutableStateOf(if (settingUp) Screen.Welcome else Screen.Home) }
     var micAllowed by remember { mutableStateOf(context.micAllowed()) }
@@ -112,8 +114,11 @@ fun App(elevenLabs: String = ELEVENLABS) {
                 settings.elevenLabsKey.isEmpty() -> Hitch.Key
                 else -> null
             }
-            Home(settings, hitch, now) { screen = it }
+            val said by history.said.collectAsState()
+            val unsent by history.unsent.collectAsState()
+            Home(settings, hitch, now, recentLine(said, unsent.size)) { screen = it }
         }
+        Screen.Recent -> RecentPage(history, { DictationService.sendNow() }, ::back)
         Screen.Words -> WordsPage(settings, ::back)
         Screen.Style -> StylePage(settings, ::back)
         Screen.Languages -> LanguagesPage(settings, ::back)
