@@ -25,9 +25,11 @@ class Cleaner(
     private val prompt: String,
     private val base: String = "https://api.groq.com/openai/v1",
     now: () -> Long = SystemClock::elapsedRealtime,
+    /** Told the key, the model and what is left of its requests, whenever the service says so. */
+    private val onRequests: (String, String, Requests) -> Unit = { _, _, _ -> },
 ) {
     /** Best first. Each has limits of its own, so the second steps in when the first has run out. */
-    private val models = listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b").map { it to Budget(now) }
+    private val models = MODELS.map { it to Budget(now) }
 
     /** Opens the connection while the user is still talking, so the first request doesn't wait for it. */
     fun warmUp(apiKey: String) {
@@ -50,7 +52,9 @@ class Cleaner(
             } catch (e: HttpError) {
                 Log.w(TAG, "Cleanup refused by $model: ${e.message}")
                 if (e.code == 401 || e.code == 403) return null
-                budget.close(e.headers)
+                val rest = budget.close(e.headers)
+                val time = System.currentTimeMillis()
+                if (e.code == 429) Requests.read(e.headers, time, closedUntil = time + rest)?.let { onRequests(apiKey, model, it) }
                 continue
             } catch (e: IOException) {
                 Log.w(TAG, "Cleanup skipped: ${e.message}")
@@ -88,6 +92,7 @@ class Cleaner(
         val limit = 2_000L + transcript.length
         val reply = http.newBuilder().callTimeout(limit, TimeUnit.MILLISECONDS).build().newCall(request).reply()
         budget.read(reply.headers)
+        Requests.read(reply.headers, System.currentTimeMillis())?.let { onRequests(apiKey, model, it) }
         val choice = JSONObject(reply.body).getJSONArray("choices").getJSONObject(0)
         // Half an answer would lose the rest of what was said.
         if (choice.optString("finish_reason") == "length") throw IOException("The answer was cut off")
@@ -96,6 +101,7 @@ class Cleaner(
 
     companion object {
         private const val TAG = "SoonerSaid"
+        val MODELS = listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b")
 
         fun prompt(context: Context) = context.assets.open("cleanup.txt").bufferedReader().use { it.readText().trim() }
 

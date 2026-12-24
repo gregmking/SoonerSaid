@@ -133,7 +133,7 @@ class DictationService : AccessibilityService() {
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
-    private val cleaner by lazy { Cleaner(http, Cleaner.prompt(this)) }
+    private val cleaner by lazy { Cleaner(http, Cleaner.prompt(this), onRequests = settings::setRequests) }
     /** A recording that couldn't be sent, until it can or is dismissed. */
     private val unsent by lazy { File(noBackupFilesDir, "unsent.pcm") }
     private lateinit var settings: Settings

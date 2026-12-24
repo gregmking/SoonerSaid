@@ -35,7 +35,8 @@ There is nothing to configure. Say "new line", "new paragraph" or "scratch that"
    - [ElevenLabs](https://elevenlabs.io/app/settings/api-keys), required, for speech to text
    - [Groq](https://console.groq.com/keys), recommended, for cleaning up what you said
 
-Both services have free plans with monthly or daily limits. Beyond those you pay them, not this app.
+Both services have free plans with monthly or daily limits. Beyond those you pay them, not this app. The main screen shows
+what is left: your ElevenLabs credits, if the key may read your user account, and your Groq requests.
 
 It has been used so far on one phone, a Nothing Phone with Gboard. If the button sits wrong on yours, hold and drag it,
 and please [open an issue](https://github.com/gregmking/SoonerSaid/issues).
@@ -62,6 +63,11 @@ its button and type into the field you're using. It never reads password fields.
    can't be reached, the transcript is typed as it is.
 5. `Tidy` puts a space on either side where one is needed.
 
+What is left of your plans comes from the services themselves (`Usage`). ElevenLabs is asked only
+while the main screen is open; how many hours the credits last is an estimate, from the prices in `Credits.Plan`. Groq
+can't be asked, but says what is left with every answer. ElevenLabs doesn't report prepaid credit, and Groq doesn't
+report money spent, so the screen links to their own pages for that.
+
 ### Changing how text is cleaned up
 
 The models decide how text reads; the code decides nothing about words. So there are no lists of filler words, special
@@ -71,8 +77,8 @@ phrases or grammar rules in the Kotlin code, and there shouldn't be. To change h
 2. Edit the instructions in [`cleanup.txt`](app/src/main/assets/cleanup.txt). Prefer a general rule to a special case.
 3. Run `GROQ_API_KEY=... tools/evaluate.py`, which tries every case on the real model.
 
-`Setup` has the guided setup, `Home` the main screen and settings, `Look` and `ButtonLook` the colors and shared parts.
-The tests draw every screen and button state into `app/build/screens`.
+`Setup` has the guided setup, `Home` the main screen and settings, `UsagePanel` what is left of your plans, `Look` and
+`ButtonLook` the colors and shared parts. The tests draw every screen and button state into `app/build/screens`.
 
 ## Build
 

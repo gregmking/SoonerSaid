@@ -25,8 +25,9 @@ import org.robolectric.annotation.Config
 class CleanerTest {
     private val server = MockWebServer()
     private var time = 0L
+    private val told = mutableListOf<Pair<String, Requests>>()
     private val cleaner by lazy {
-        Cleaner(OkHttpClient(), Cleaner.prompt(RuntimeEnvironment.getApplication()), server.url("/v1").toString()) { time }
+        Cleaner(OkHttpClient(), Cleaner.prompt(RuntimeEnvironment.getApplication()), server.url("/v1").toString(), { time }) { _, model, left -> told += model to left }
     }
 
     @Before fun start() = server.start()
@@ -84,6 +85,15 @@ class CleanerTest {
         answer("Hello.")
         clean("hello")
         assertEquals("openai/gpt-oss-120b", sent().getString("model"))
+    }
+
+    @Test fun `what is left is passed on, from refusals too`() {
+        refuse(429, "retry-after" to "20", "x-ratelimit-limit-requests" to "100", "x-ratelimit-remaining-requests" to "0")
+        answer("Hello.", "x-ratelimit-limit-requests" to "100", "x-ratelimit-remaining-requests" to "99")
+        clean("hello")
+        assertEquals(listOf("openai/gpt-oss-120b" to 0L, "openai/gpt-oss-20b" to 99L), told.map { it.first to it.second.left })
+        assertEquals(20_000L, told[0].second.run { closedUntil - readAt })
+        assertEquals(0L, told[1].second.closedUntil)
     }
 
     @Test fun `a refused key is not tried again on the second model`() {
