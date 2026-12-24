@@ -4,9 +4,8 @@
     GROQ_API_KEY=... tools/evaluate.py [--model NAME] [part of a case's name ...]
     tools/evaluate.py --check
 
-To change how dictation is cleaned up, add a case, edit cleanup.txt or examples.json in app/src/main/assets, and run
-this. The examples are shown to the model, so none of them may be a case as well. An answer also has to get past the
-same check as in the app (Sense.kt). It uses one request per case, or two where the app would
+To change how dictation is cleaned up, edit app/src/main/assets/cleanup.txt, add a case here, and run this. An answer
+also has to get past the same check as in the app (Sense.kt). It uses one request per case, or two where the app would
 ask the backup model as well, and the free plan allows 10 a minute and 100 a day for each model: name some cases to run fewer.
 
 A case has the answers that are right ("want"), or what has to be in them and what must not ("has" and "not") with an
@@ -20,25 +19,19 @@ from collections import Counter
 from functools import lru_cache
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ASSETS = ROOT / "app/src/main/assets"
-PROMPT = (ASSETS / "cleanup.txt").read_text().strip()
-EXAMPLES = json.loads((ASSETS / "examples.json").read_text())
+PROMPT = (ROOT / "app/src/main/assets/cleanup.txt").read_text().strip()
 
 
 def message(case):
     """The same message Cleaner sends."""
     parts = [(tag, case.get(tag, "")) for tag in ("words", "field", "before", "after", "transcript")]
-    return "\n".join(f"<{tag}>{text}</{tag}>" for tag, text in parts if text.strip())
+    return "\n".join(f"<{tag}>{text}</{tag}>" for tag, text in parts if text.strip()) + "\n\nWrite down the transcript: their own words, cleaned up."
 
 
 def ask(case, model, effort):
     body = {
         "model": model, "reasoning_effort": effort, "temperature": 0,
-        "messages": [
-            {"role": "system", "content": PROMPT},
-            *(m for e in EXAMPLES for m in ({"role": "user", "content": message(e)}, {"role": "assistant", "content": e["typed"]})),
-            {"role": "user", "content": message(case)},
-        ],
+        "messages": [{"role": "system", "content": PROMPT}, {"role": "user", "content": message(case)}],
     }
     request = urllib.request.Request(
         "https://api.groq.com/openai/v1/chat/completions", json.dumps(body).encode(),
@@ -47,7 +40,8 @@ def ask(case, model, effort):
     started = time.time()
     with urllib.request.urlopen(request, timeout=30) as reply:
         answer = json.load(reply)
-    return answer["choices"][0]["message"]["content"].strip(), answer["usage"], time.time() - started
+    text = answer["choices"][0]["message"]["content"].translate({0x202F: " ", 0xA0: " ", 0x2011: "-"})
+    return text.strip(), answer["usage"], time.time() - started
 
 
 def passes(case, text):
@@ -181,11 +175,6 @@ def check_lists(cases):
         verdict = check(c["transcript"], good, terms(c))
         if verdict != (DOUBTFUL if c.get("takes_back") else FINE):
             wrong.append(f"{c['name']}: the app finds the right answer {verdict}: {good}")
-    for e in EXAMPLES:
-        if check(e["transcript"], e["typed"], terms(e)) != FINE:
-            wrong.append(f"The app wouldn't take this example: {e['typed']}")
-        if any(c["transcript"] == e["transcript"] for c in cases):
-            wrong.append(f"An example is a case too: {e['transcript']}")
     if len({c["name"] for c in cases}) < len(cases):
         wrong.append("Two cases have the same name")
     print("\n".join(wrong) or f"{len(cases)} cases make sense")
@@ -196,7 +185,7 @@ def main():
     options = argparse.ArgumentParser()
     options.add_argument("--model", default="openai/gpt-oss-120b")
     options.add_argument("--backup", default="openai/gpt-oss-20b", help="asked when the app would want a second opinion")
-    options.add_argument("--effort", default="low", help="how much the model thinks first; the app has it in Cleaner.kt")
+    options.add_argument("--effort", default="medium", help="how much the model thinks first; the app has it in Cleaner.kt")
     options.add_argument("--check", action="store_true", help="only look whether the cases make sense")
     options.add_argument("--pause", type=float, default=6.2, help="seconds from one request to the next")
     options.add_argument("names", nargs="*")

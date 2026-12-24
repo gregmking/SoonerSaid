@@ -27,7 +27,7 @@ class CleanerTest {
     private var time = 0L
     private val told = mutableListOf<Pair<String, Requests>>()
     private val cleaner by lazy {
-        Cleaner(OkHttpClient(), Cleaner.instructions(RuntimeEnvironment.getApplication()), server.url("/v1").toString(), { time }) { _, model, left -> told += model to left }
+        Cleaner(OkHttpClient(), Cleaner.prompt(RuntimeEnvironment.getApplication()), server.url("/v1").toString(), { time }) { _, model, left -> told += model to left }
     }
 
     @Before fun start() = server.start()
@@ -50,8 +50,8 @@ class CleanerTest {
         val messages = sent().getJSONArray("messages")
         assertTrue(messages.getJSONObject(0).getString("content").startsWith("You turn dictation into written text"))
         assertEquals(
-            "<words>Siobhan</words>\n<field>com.app, one line</field>\n<before>We should </before>\n<after> today</after>\n<transcript>Buy milk.</transcript>",
-            messages.getJSONObject(messages.length() - 1).getString("content"),
+            "<words>Siobhan</words>\n<field>com.app, one line</field>\n<before>We should </before>\n<after> today</after>\n<transcript>Buy milk.</transcript>\n\nWrite down the transcript: their own words, cleaned up.",
+            messages.getJSONObject(1).getString("content"),
         )
     }
 
@@ -81,6 +81,11 @@ class CleanerTest {
         server.enqueue(MockResponse.Builder().body("""{"choices":[{"finish_reason":"length","message":{"content":"one two three"}}]}""").build())
         answer("One two three four.")
         assertEquals("One two three four.", clean("one two three four"))
+    }
+
+    @Test fun `spaces and hyphens are those of a keyboard`() {
+        answer("Call 555\u20110142 at 7:45\u202FPM.")
+        assertEquals("Call 555-0142 at 7:45 PM.", clean("call 555 0142 at 7 45 pm"))
     }
 
     @Test fun `one line stays one line`() {

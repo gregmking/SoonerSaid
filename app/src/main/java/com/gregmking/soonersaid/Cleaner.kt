@@ -18,15 +18,13 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * Turns a transcript into clean text, with a model on Groq. How it does that is written in assets/cleanup.txt and shown in
- * assets/examples.json, not here: tools/evaluate.py tries those on real cases. [Sense] has the last word on what comes
- * back. When it has doubts, the second model is asked too: two that leave out the same did so because the speaker took
- * it back.
+ * Turns a transcript into clean text, with a model on Groq. How it does that is written in assets/cleanup.txt, not here:
+ * tools/evaluate.py tries that file on real cases. [Sense] has the last word on what comes back. When it has doubts, the
+ * second model is asked too: two that leave out the same did so because the speaker took it back.
  */
 class Cleaner(
     private val http: OkHttpClient,
-    /** The messages that come before the transcript, from [instructions]. */
-    private val instructions: List<JSONObject>,
+    private val prompt: String,
     private val base: String = "https://api.groq.com/openai/v1",
     now: () -> Long = SystemClock::elapsedRealtime,
     /** Told the key, the model and what is left of its requests, whenever the service says so. */
@@ -92,12 +90,14 @@ class Cleaner(
     private suspend fun ask(apiKey: String, model: String, budget: Budget, transcript: String, terms: List<String>, place: Place): String {
         val body = JSONObject()
             .put("model", model)
-            .put("reasoning_effort", "low")
+            .put("reasoning_effort", "medium")
             .put("include_reasoning", false)
             .put("temperature", 0)
             .put(
                 "messages",
-                JSONArray(instructions).put(says("user", message(transcript, terms, place))),
+                JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", prompt))
+                    .put(JSONObject().put("role", "user").put("content", message(transcript, terms, place))),
             )
         val request = Request.Builder().url("$base/chat/completions")
             .header("Authorization", "Bearer $apiKey")
@@ -110,7 +110,7 @@ class Cleaner(
         val choice = JSONObject(reply.body).getJSONArray("choices").getJSONObject(0)
         // Half an answer would lose the rest of what was said.
         if (choice.optString("finish_reason") == "length") throw Unusable("it was cut off")
-        return choice.getJSONObject("message").getString("content").trim(' ')
+        return plain(choice.getJSONObject("message").getString("content")).trim(' ')
     }
 
     private class Unusable(message: String) : IOException(message)
@@ -119,25 +119,15 @@ class Cleaner(
         private const val TAG = "SoonerSaid"
         val MODELS = listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b")
 
-        /** What to do, and then the examples, as if they had been asked and answered before. */
-        fun instructions(context: Context): List<JSONObject> {
-            fun read(name: String) = context.assets.open(name).bufferedReader().use { it.readText().trim() }
-            val examples = JSONArray(read("examples.json"))
-            return listOf(says("system", read("cleanup.txt"))) + (0 until examples.length()).map(examples::getJSONObject).flatMap {
-                val place = Place(it.optString("before"), it.optString("after"), it.optString("field"))
-                listOf(
-                    says("user", message(it.getString("transcript"), listOf(it.optString("words")), place)),
-                    says("assistant", it.getString("typed")),
-                )
-            }
-        }
+        fun prompt(context: Context) = context.assets.open("cleanup.txt").bufferedReader().use { it.readText().trim() }
 
-        private fun says(role: String, text: String) = JSONObject().put("role", role).put("content", text)
+        /** These models like typesetters' spaces and hyphens, which look right but can't be searched for or dialed. */
+        private fun plain(text: String) = text.replace('\u202F', ' ').replace('\u00A0', ' ').replace('\u2011', '-')
 
-        /** tools/evaluate.py sends the same. */
+        /** What the model is asked, after the instructions. The reminder keeps it from answering. tools/evaluate.py sends the same. */
         fun message(transcript: String, terms: List<String>, place: Place) = listOf(
             "words" to terms.joinToString(", "), "field" to place.field, "before" to place.before, "after" to place.after,
             "transcript" to transcript,
-        ).filter { it.second.isNotBlank() }.joinToString("\n") { (tag, text) -> "<$tag>$text</$tag>" }
+        ).filter { it.second.isNotBlank() }.joinToString("\n", postfix = "\n\nWrite down the transcript: their own words, cleaned up.") { (tag, text) -> "<$tag>$text</$tag>" }
     }
 }

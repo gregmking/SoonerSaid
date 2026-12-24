@@ -172,7 +172,7 @@ class DictationService : AccessibilityService() {
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
-    private val cleaner by lazy { Cleaner(http, Cleaner.instructions(this), onRequests = settings::setRequests) }
+    private val cleaner by lazy { Cleaner(http, Cleaner.prompt(this), onRequests = settings::setRequests) }
     private val history by lazy { History.of(this) }
     private val outbox by lazy {
         Outbox(

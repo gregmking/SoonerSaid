@@ -84,8 +84,7 @@ does that; the code decides nothing about words. So there are no lists of filler
 phrases or grammar rules in the Kotlin code, and there shouldn't be. To change how something comes out:
 
 1. Add what was said, and what should be typed, to [`tools/cases.json`](tools/cases.json).
-2. Edit the instructions in [`cleanup.txt`](app/src/main/assets/cleanup.txt), or the examples the model is shown, in
-   [`examples.json`](app/src/main/assets/examples.json). Prefer a general rule to a special case.
+2. Edit the instructions in [`cleanup.txt`](app/src/main/assets/cleanup.txt). Prefer a general rule to a special case.
 3. Run `GROQ_API_KEY=... tools/evaluate.py`, which tries the cases on the real model, and their answers on `Sense`. Name
    some cases to run only those: together they take about a day's worth of free requests.
 
