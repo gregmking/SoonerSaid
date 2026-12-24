@@ -9,6 +9,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -32,6 +33,9 @@ import kotlin.math.min
  * arrow. While listening it widens into a bar, where a pen writes between that mark and the closing one, which finishes.
  * What is being said isn't shown: it comes when it's done. Messages take the whole strip. Phones with three navigation
  * buttons have no such strip, so there it sits just above the keyboard.
+ *
+ * Android tells of a keyboard that opens or closes only once it has stopped moving. So that the button doesn't come and
+ * go late, what is seen of it is a [KeyboardPicture] in the keyboard's own window, where Android offers that.
  */
 @SuppressLint("ClickableViewAccessibility")
 class KeyboardBar(private val service: AccessibilityService, private val settings: Settings) {
@@ -129,6 +133,13 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private val expanded get() = stage != null || offering
     private var keyboard = Rect()
 
+    private var picture: KeyboardPicture? = null
+    private val sighting = Sighting()
+    private val nook = Nook()
+    /** The window that was last given the picture, since the keyboard opened. */
+    private var holder: Int? = null
+    private var allowed = true
+
     init {
         main.setOnTouchListener(DragOrTap())
         main.setOnClickListener { onMain() } // also how TalkBack presses it
@@ -136,6 +147,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     fun show(keyboardBounds: Rect) {
         keyboard = Rect(keyboardBounds)
+        fade()
         colors()
         place()
         if (!attached) {
@@ -147,7 +159,67 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     fun hide() {
         if (attached) windows.removeView(root)
         attached = false
+        sighting.closed()
+        holder = null
+        fade()
     }
+
+    /** The keyboard's window is about to slide in. Where the keyboard is in it was found out the last time. */
+    fun opening(windowId: Int) {
+        sighting.reopened()
+        holder = null
+        if (nook.keyboard != null) attach(windowId, retry = false)
+        fade()
+    }
+
+    /** Puts the picture of the button in the keyboard's window, which was at [frame] a moment ago. */
+    fun found(windowId: Int, frame: Rect) {
+        val still = nook.look(keyboard, frame, screen(), guess = !hasThreeButtons())
+        if (nook.keyboard != null) attach(windowId, retry = still && !sighting.reliable)
+        fade()
+    }
+
+    /** Android keeps a note of every time this is done, so it isn't done more often than needed. */
+    private fun attach(windowId: Int, retry: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        val picture = picture ?: KeyboardPicture(service, BUTTON_WIDTH.dp(), HEIGHT.dp()) {
+            sighting.changed(it, covered = attached)
+            fade()
+        }.apply {
+            view.setImageResource(R.drawable.ic_quote_open)
+            show(allowed)
+            picture = this
+        }
+        colors()
+        placePicture()
+        if (holder == windowId && !retry) return
+        holder = windowId
+        picture.attach(windowId)
+    }
+
+    /** Not over a password. */
+    fun allow(allowed: Boolean) {
+        if (allowed == this.allowed) return
+        this.allowed = allowed
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) picture?.show(allowed)
+    }
+
+    fun release() {
+        hide()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) picture?.release()
+        picture = null
+    }
+
+    /**
+     * The button isn't drawn where its picture is, or it would stay behind when the keyboard closes. Nor while the
+     * keyboard slides, which it can't keep up with. It still takes the taps.
+     */
+    private fun fade() {
+        val leftToPicture = sighting.reliable || picture != null && Nook.isSliding(keyboard, screen())
+        main.alpha = if (leftToPicture && !expanded) 0f else 1f
+    }
+
+    private fun screen() = windows.currentWindowMetrics.bounds
 
     fun idle() = set(null)
 
@@ -216,6 +288,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
             end.isEnabled = stage != End.Working
         }
         label.text = message.orEmpty()
+        fade()
         colors()
         place()
     }
@@ -229,6 +302,11 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         }
         main.background = pill(look.button)
         main.imageTintList = ColorStateList.valueOf(look.onButton)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) picture?.view?.apply {
+            val plain = ButtonLook.of(service, settings.buttonStyle, dark)
+            background = pill(plain.button)
+            imageTintList = ColorStateList.valueOf(plain.onButton)
+        }
         mark.imageTintList = ColorStateList.valueOf(look.mark)
         label.setTextColor(look.onBar)
         for (action in actions) action.setTextColor(look.onBar)
@@ -243,17 +321,29 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     private fun place() {
         if (keyboard.isEmpty) return
-        val threeButtons = windows.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0
         val (x, y) = settings.buttonOffset
         val most = keyboard.width() - 2 * MARGIN.dp()
         params.width = if (!expanded) BUTTON_WIDTH.dp() else if (message) most else min(most, WRITING_WIDTH.dp())
         // The bar opens where the button is, as far as there is room.
         params.x = keyboard.left + MARGIN.dp() + if (expanded) x.dp().coerceIn(0, most - params.width) else x.dp()
-        params.y = y.dp() + if (threeButtons) keyboard.top - (HEIGHT + 4).dp() else keyboard.bottom - (HEIGHT + LIFT).dp()
+        params.y = y.dp() + top(keyboard)
         if (expanded) params.y -= RIM.dp()
         params.height = if (expanded) BAR_HEIGHT.dp() else HEIGHT.dp()
         if (attached) windows.updateViewLayout(root, params)
+        placePicture()
     }
+
+    private fun placePicture() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        val within = nook.keyboard ?: return
+        val (x, y) = settings.buttonOffset
+        picture?.move(within.left + MARGIN.dp() + x.dp(), y.dp() + top(within))
+    }
+
+    private fun top(keyboard: Rect) = if (hasThreeButtons()) keyboard.top - (HEIGHT + 4).dp() else keyboard.bottom - (HEIGHT + LIFT).dp()
+
+    private fun hasThreeButtons() =
+        windows.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0
 
     /** A tap dictates. Holding picks the button up, to fit it to a phone or keyboard whose arrow sits elsewhere. */
     private inner class DragOrTap : View.OnTouchListener {

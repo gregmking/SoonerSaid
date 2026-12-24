@@ -54,7 +54,8 @@ its button and type into the field you're using. It never reads password fields.
 
 ## How it works
 
-1. `DictationService`, an accessibility service, puts the button on the keyboard (`KeyboardBar`). While you talk, a pen
+1. `DictationService`, an accessibility service, puts the button on the keyboard (`KeyboardBar`). From Android 15,
+   what you see of it is part of the keyboard's own window, so that they move as one (`KeyboardPicture`). While you talk, a pen
    writes between the quote marks, larger as you get louder (`PenLine`). The words themselves come when you finish.
 2. Speech goes to ElevenLabs Scribe while you talk (`Transcriber`). When the service thinks you are done, the
    text is settled right away, so there is often nothing left to wait for when you tap. The `Recording` leads: if the
