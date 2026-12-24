@@ -22,7 +22,7 @@ object Sense {
     private val word = Regex("""[\p{IsHan}\p{IsHiragana}\p{IsKatakana}\p{IsThai}]|[\p{L}\p{M}\p{N}&&[^\p{IsHan}\p{IsHiragana}\p{IsKatakana}\p{IsThai}]]+(?:['’][\p{L}\p{M}]+)*""")
 
     /** More words in a row than filler, a false start or a small correction takes. */
-    private const val LONG_GAP = 8
+    private const val LONG_GAP = 6
 
     fun words(text: String): List<String> = word.findAll(text).map { it.value.lowercase().replace("’", "'") }.toList()
 

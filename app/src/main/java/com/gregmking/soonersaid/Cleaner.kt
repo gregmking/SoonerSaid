@@ -73,14 +73,16 @@ class Cleaner(
                 continue
             }
             val verdict = Sense.check(transcript, answer, terms)
-            val agreed = verdict == Sense.Verdict.Doubtful && doubtful?.let { Sense.agree(it, answer) } == true
-            if (verdict != Sense.Verdict.Fine && !agreed) {
+            // Then the first answer it is: that is the better model's.
+            val agreed = doubtful?.takeIf { verdict == Sense.Verdict.Doubtful && Sense.agree(it, answer) }
+            if (verdict != Sense.Verdict.Fine && agreed == null) {
                 Log.i(TAG, "The answer of $model is $verdict")
                 if (verdict == Sense.Verdict.Doubtful && doubtful == null) doubtful = answer
                 continue
             }
             Log.i(TAG, "Cleanup took ${SystemClock.elapsedRealtime() - started} ms")
-            return if (place.oneLine) answer.replace(Regex("\\s*\\n\\s*"), " ").trim() else answer
+            val text = agreed ?: answer
+            return if (place.oneLine) text.replace(Regex("\\s*\\n\\s*"), " ").trim() else text
         }
         return null
     }

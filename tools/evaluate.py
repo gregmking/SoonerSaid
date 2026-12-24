@@ -135,7 +135,7 @@ def check(said, cleaned, terms=()):
     same = all(d in digits or not d.strip("0") for d in ("".join(filter(str.isdigit, w)) for w in figures))
     changed = figures and any(is_figure(w) and w not in b for w in a) and not same
     few = min(len(a), kept + spelled) * 10 < len(a) * 4
-    return DOUBTFUL if few or longest_gap(a, b) - spelled > 8 or changed else FINE
+    return DOUBTFUL if few or longest_gap(a, b) - spelled > 6 or changed else FINE
 
 
 def agree(one, other):
