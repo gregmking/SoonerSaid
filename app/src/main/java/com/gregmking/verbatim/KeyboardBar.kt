@@ -2,7 +2,6 @@ package com.gregmking.verbatim
 
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
-import android.content.res.Configuration
 import android.content.res.ColorStateList
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -17,12 +16,13 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * The button in the strip under the keyboard, at the bottom left, where Android puts its "hide keyboard" arrow. While
- * listening it widens into a bar over that strip. Phones with three navigation buttons have no such strip, so there it
+ * An opening quote mark in the strip under the keyboard, at the bottom left, where Android puts its "hide keyboard"
+ * arrow. While listening it widens into a bar over that strip, which ends in the closing quote mark that finishes. Phones with three navigation buttons have no such strip, so there it
  * sits just above the keyboard.
  */
 @SuppressLint("ClickableViewAccessibility")
@@ -30,27 +30,46 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     var onMain: () -> Unit = {}
     var onCancel: () -> Unit = {}
 
+    private enum class End(val icon: Int, val description: Int) {
+        Finish(R.drawable.ic_quote_close, R.string.stop),
+        Working(R.drawable.ic_working, R.string.finishing),
+        Done(R.drawable.ic_check, R.string.dismiss),
+        Retry(R.drawable.ic_retry, R.string.retry),
+    }
+
     private val windows = service.getSystemService(WindowManager::class.java)
     private val density = service.resources.displayMetrics.density
     private fun Int.dp() = (this * density).toInt()
 
-    private val main = ImageButton(service)
+    private val main = ImageButton(service).apply {
+        setImageResource(R.drawable.ic_quote_open)
+        contentDescription = service.getString(R.string.dictate)
+    }
+    private val mark = ImageView(service).apply {
+        setImageResource(R.drawable.ic_quote_open)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
     private val label = TextView(service).apply {
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.START // the newest words stay in view
-        textSize = 14f
-        setPadding(12.dp(), 0, 8.dp(), 0)
+        textSize = 15f
+        setPadding(8.dp(), 0, 4.dp(), 0)
     }
     private val cancel = ImageButton(service).apply {
         setImageResource(R.drawable.ic_close)
         contentDescription = service.getString(R.string.cancel)
         setOnClickListener { onCancel() }
     }
-    private val root = LinearLayout(service).apply {
+    private val end = ImageButton(service).apply {
+        setOnClickListener { if (stage == End.Done) onCancel() else onMain() }
+    }
+    internal val root = LinearLayout(service).apply {
         gravity = Gravity.CENTER_VERTICAL
         addView(main, LinearLayout.LayoutParams(BUTTON_WIDTH.dp(), HEIGHT.dp()))
+        addView(mark, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = 16.dp() })
         addView(label, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(cancel, LinearLayout.LayoutParams(HEIGHT.dp(), HEIGHT.dp()))
+        addView(end, LinearLayout.LayoutParams(60.dp(), HEIGHT.dp()).apply { marginEnd = RIM.dp() })
     }
     private val params = LayoutParams(
         BUTTON_WIDTH.dp(), HEIGHT.dp(), LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -65,7 +84,10 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     }
 
     private var attached = false
-    private var expanded = false
+    /** What the end of the bar offers, or null while there is only the button. */
+    private var stage: End? = null
+    private var problem = false
+    private val expanded get() = stage != null
     private var keyboard = Rect()
 
     init {
@@ -88,67 +110,63 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         attached = false
     }
 
-    fun idle() = set(expand = false, R.drawable.ic_mic, R.string.dictate, "")
-    fun starting() = set(expand = true, R.drawable.ic_check, R.string.stop, "")
-    fun failed(message: String) = set(expand = true, R.drawable.ic_retry, R.string.retry, message)
-
-    /** For a message with nothing to retry. */
-    fun note(message: String) = set(expand = true, R.drawable.ic_mic, R.string.dictate, message)
+    fun idle() = set(null, "")
+    fun starting() = set(End.Finish, "")
+    fun failed(message: String) = set(End.Retry, message, problem = true)
+    fun note(message: String) = set(End.Done, message)
+    fun working(message: String? = null) = set(End.Working, message ?: label.text)
 
     fun text(value: String) {
         label.text = value
     }
 
-    fun working() {
-        main.isEnabled = false
-        main.alpha = 0.5f
-    }
-
     fun level(value: Float) {
         // Speech sits around 0.02 to 0.2.
-        val scale = 1f + (value * 3f).coerceAtMost(0.25f)
-        main.animate().scaleX(scale).scaleY(scale).setDuration(100).start()
+        val scale = 1f + (value * 3f).coerceAtMost(0.3f)
+        mark.pivotX = mark.width / 2f
+        mark.pivotY = mark.height.toFloat()
+        mark.animate().scaleX(scale).scaleY(scale).setDuration(100).start()
     }
 
     fun haptic() {
         root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
 
-    private fun set(expand: Boolean, icon: Int, description: Int, message: String) {
-        expanded = expand
-        main.animate().cancel()
-        main.scaleX = 1f
-        main.scaleY = 1f
-        main.isEnabled = true
-        main.alpha = 1f
-        main.setImageResource(icon)
-        main.contentDescription = service.getString(description)
+    private fun set(stage: End?, message: CharSequence, problem: Boolean = false) {
+        this.stage = stage
+        this.problem = problem
+        mark.animate().cancel()
+        mark.scaleX = 1f
+        mark.scaleY = 1f
+        main.visibility = if (stage == null) View.VISIBLE else View.GONE
+        for (part in listOf(mark, label, end)) part.visibility = if (stage == null) View.GONE else View.VISIBLE
+        cancel.visibility = if (stage == End.Finish || stage == End.Retry) View.VISIBLE else View.GONE
+        if (stage != null) {
+            end.setImageResource(stage.icon)
+            end.contentDescription = service.getString(stage.description)
+            end.isEnabled = stage != End.Working
+        }
         label.text = message
-        label.visibility = if (expand) View.VISIBLE else View.GONE
-        cancel.visibility = label.visibility
         colors()
         place()
     }
 
     private fun colors() {
-        val night = settings.darkButton ?: (service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-            Configuration.UI_MODE_NIGHT_YES)
-        fun color(light: Int, dark: Int) = service.getColor(if (night) dark else light)
-        val button = color(android.R.color.system_accent1_100, android.R.color.system_accent1_700)
-        val onButton = color(android.R.color.system_accent1_900, android.R.color.system_accent1_100)
-        val bar = color(android.R.color.system_neutral1_50, android.R.color.system_neutral1_800)
-        val onBar = color(android.R.color.system_neutral1_900, android.R.color.system_neutral1_100)
+        val dark = ButtonLook.isDark(service, settings)
+        val look = if (problem) ButtonLook.ofProblem(service, settings.buttonStyle, dark) else ButtonLook.of(service, settings.buttonStyle, dark)
         fun pill(color: Int) = GradientDrawable().apply {
-            cornerRadius = HEIGHT.dp() / 2f
+            cornerRadius = BAR_HEIGHT.dp() / 2f
             setColor(color)
         }
-        main.background = pill(button)
-        main.imageTintList = ColorStateList.valueOf(onButton)
+        main.background = pill(look.button)
+        main.imageTintList = ColorStateList.valueOf(look.onButton)
+        mark.imageTintList = ColorStateList.valueOf(look.mark)
+        label.setTextColor(look.onBar)
         cancel.background = null
-        cancel.imageTintList = ColorStateList.valueOf(onBar)
-        label.setTextColor(onBar)
-        root.background = if (expanded) pill(bar) else null
-        root.elevation = 0f
+        cancel.imageTintList = ColorStateList.valueOf(look.onBar)
+        end.background = pill(look.end)
+        end.imageTintList = ColorStateList.valueOf(look.onEnd)
+        root.background = if (expanded) pill(look.bar) else null
     }
 
     private fun place() {
@@ -157,6 +175,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         val (x, y) = settings.buttonOffset
         params.x = keyboard.left + MARGIN.dp() + if (expanded) 0 else x.dp()
         params.y = y.dp() + if (threeButtons) keyboard.top - (HEIGHT + 4).dp() else keyboard.bottom - (HEIGHT + LIFT).dp()
+        if (expanded) params.y -= RIM.dp()
+        params.height = if (expanded) BAR_HEIGHT.dp() else HEIGHT.dp()
         params.width = if (expanded) keyboard.width() - 2 * MARGIN.dp() else BUTTON_WIDTH.dp()
         if (attached) windows.updateViewLayout(root, params)
     }
@@ -199,9 +219,11 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     }
 
     private companion object {
-        const val BUTTON_WIDTH = 52
-        const val HEIGHT = 40
-        const val MARGIN = 20 // clear of rounded screen corners
-        const val LIFT = 8 // the strip is 48 dp tall on some phones, 60 on others
+        const val BUTTON_WIDTH = 56
+        const val HEIGHT = 44
+        const val RIM = 2 // of the bar, around the button at its end
+        const val BAR_HEIGHT = HEIGHT + 2 * RIM
+        const val MARGIN = 18 // clear of rounded screen corners
+        const val LIFT = 6 // the strip is 48 dp tall on some phones, 60 on others
     }
 }

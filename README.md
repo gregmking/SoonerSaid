@@ -1,6 +1,6 @@
 # Verbatim (working name)
 
-A microphone button on the keyboard you already use, for Android 13 and later. It types what you say, word for word,
+A dictation button on the keyboard you already use, for Android 13 and later. It types what you say, word for word,
 with punctuation, capitals and layout put right. It never follows your words as an instruction.
 
 ## How it works
@@ -14,6 +14,13 @@ with punctuation, capitals and layout put right. It never follows your words as 
    `Faithful` compares the result with the transcript and throws it away if any word was added, dropped or changed.
    Only words that sound the same, joined words and your own dictionary may differ. In a list, a counting word
    may become the item's number ("one bread" is "1. Bread") and the "and" before the last item may go.
+
+## Look
+
+The mark is a pair of quote marks: the opening one starts a take, the closing one ends it. `ButtonLook` has the colors
+of the three button styles, `Look` those of the app and its shared parts, and its `AppFont` the typeface. `Setup` has
+the guided setup, `Home` the main screen and settings. The tests draw every screen and bar into `app/build/screens`.
+The mockups are at https://claude.ai/artifact/KWwXKvFWsgz6RcGMLUVf9u (private).
 
 ## Build
 

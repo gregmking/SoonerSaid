@@ -2,6 +2,7 @@ package com.gregmking.verbatim
 
 import android.content.Context
 import androidx.core.content.edit
+import java.time.YearMonth
 import java.util.Locale
 
 /** Kept in the app's private storage and left out of backups (allowBackup is off), since it holds the API keys. */
@@ -25,6 +26,20 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("drop_hesitations", true)
         set(value) = prefs.edit { putBoolean("drop_hesitations", value) }
 
+    /** Paragraphs and lists, where there is a Groq key. */
+    var layout: Boolean
+        get() = prefs.getBoolean("layout", true)
+        set(value) = prefs.edit { putBoolean("layout", value) }
+
+    var buttonStyle: ButtonStyle
+        get() = ButtonStyle.entries.find { it.name == prefs.getString("button_style", null) } ?: ButtonStyle.Signature
+        set(value) = prefs.edit { putString("button_style", value.name) }
+
+    /** Phones set up before there was a guided setup already have a key. */
+    var setUp: Boolean
+        get() = prefs.getBoolean("set_up", elevenLabsKey.isNotEmpty())
+        set(value) = prefs.edit { putBoolean("set_up", value) }
+
     /** Keyboards have themes of their own, and an app can't see which one is on: null follows the phone. */
     var darkButton: Boolean?
         get() = if (prefs.contains("dark_button")) prefs.getBoolean("dark_button", false) else null
@@ -42,6 +57,15 @@ class Settings(context: Context) {
             return dictionaryText.lines().map(String::trim).filter { it.length in 1..50 }.distinct().take(100)
                 .takeWhile { room -= it.length; room >= 0 }
         }
+
+    /** Seconds recorded in the current calendar month. */
+    val secondsThisMonth: Int
+        get() = if (prefs.getString("month", null) == YearMonth.now().toString()) prefs.getInt("month_seconds", 0) else 0
+
+    fun addSeconds(seconds: Int) {
+        val total = secondsThisMonth + seconds
+        prefs.edit { putString("month", YearMonth.now().toString()); putInt("month_seconds", total) }
+    }
 
     /** Where the button was dragged to, in dp from its usual place. */
     var buttonOffset: Pair<Int, Int>

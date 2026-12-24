@@ -42,7 +42,7 @@ class DictationService : AccessibilityService() {
         var loudest = 0f
 
         // Lists and paragraphs, where there is a key and the field has room for them.
-        val cleaner = if (settings.groqKey.isNotEmpty() && isMultiLine(target.inputType)) Cleaner(http, settings.groqKey) else null
+        val cleaner = if (settings.layout && settings.groqKey.isNotEmpty() && isMultiLine(target.inputType)) Cleaner(http, settings.groqKey) else null
         val ahead = cleaner?.let { FormatAhead(scope, allowance) { text -> it.clean(text, terms) } }
         private var heard = ""
         private var quietChunks = 0
@@ -191,13 +191,13 @@ class DictationService : AccessibilityService() {
             val started = generation
             val info = field
             val target = Target(started, info?.packageName, info?.fieldId ?: 0, info?.inputType ?: 0, around())
-            if (settings.groqKey.isNotEmpty()) Cleaner(http, settings.groqKey).warmUp()
+            if (settings.layout && settings.groqKey.isNotEmpty()) Cleaner(http, settings.groqKey).warmUp()
             MicService.start(this@DictationService) { ok ->
                 if (state != State.Starting) return@start
                 val new = Take(target)
                 if (!ok || !new.recorder.start()) {
                     end()
-                    note("Can't use the microphone")
+                    problem("Can't use the microphone")
                     return@start
                 }
                 take = new
@@ -218,10 +218,11 @@ class DictationService : AccessibilityService() {
         current.formatAhead()
         work = scope.launch {
             withContext(Dispatchers.IO) { current.recorder.stop() }
+            settings.addSeconds((current.audio.size() + BYTES_PER_SECOND / 2) / BYTES_PER_SECOND)
             MicService.stop(this@DictationService)
             if (current.loudest == 0f) {
                 end()
-                note("The microphone is blocked")
+                problem("The microphone is blocked")
                 return@launch
             }
             val text = try {
@@ -245,8 +246,7 @@ class DictationService : AccessibilityService() {
     private fun retry() {
         val current = take ?: return
         state = State.Finishing
-        bar.text("Trying again…")
-        bar.working()
+        bar.working("Trying again…")
         work = scope.launch { transcribeAgain(current) }
     }
 
@@ -276,9 +276,13 @@ class DictationService : AccessibilityService() {
             Log.i(TAG, if (ready != null) "Formatted ahead" else "Formatting now")
             text = ready ?: current.cleaner.clean(text, current.terms) ?: text
         }
-        val message = if (text.isEmpty()) "Didn't hear anything" else insert(current.target, text)
+        val message = if (text.isEmpty()) null else insert(current.target, text)
         end()
-        if (message == null) bar.haptic() else note(message)
+        when {
+            text.isEmpty() -> problem("Didn't hear anything")
+            message == null -> bar.haptic()
+            else -> note(message)
+        }
     }
 
     /** Types [text] at the cursor, or copies it if the field is gone. Returns what to tell the user, if anything. */
@@ -340,6 +344,16 @@ class DictationService : AccessibilityService() {
 
     private fun note(message: String) {
         bar.note(message)
+        clearSoon()
+    }
+
+    /** There is no recording to send again, so trying again means a new take. */
+    private fun problem(message: String) {
+        bar.failed(message)
+        clearSoon()
+    }
+
+    private fun clearSoon() {
         work = scope.launch {
             delay(2500)
             if (state == State.Idle) bar.idle()

@@ -18,8 +18,8 @@ android {
         // 33 is the first version that lets an accessibility service type through an input connection.
         minSdk = 33
         targetSdk = 37
-        versionName = "0.1.0"
-        versionCode = 100
+        versionName = "0.2.0"
+        versionCode = 200
     }
 
     buildTypes {
@@ -35,6 +35,11 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    testOptions {
+        unitTests.all { it.maxParallelForks = 2 }
+        unitTests.isIncludeAndroidResources = true // screens are drawn on the JVM, under Robolectric
     }
 }
 
@@ -56,4 +61,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

@@ -18,7 +18,7 @@ class MicService : Service() {
             NotificationChannel(CHANNEL, getString(R.string.mic_channel), NotificationManager.IMPORTANCE_LOW),
         )
         val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_mic)
+            .setSmallIcon(R.drawable.ic_quote_open)
             .setContentTitle(getString(R.string.mic_notification))
             .build()
         val callback = onResult
