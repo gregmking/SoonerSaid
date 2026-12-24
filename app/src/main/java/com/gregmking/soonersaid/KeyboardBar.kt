@@ -1,8 +1,10 @@
 package com.gregmking.soonersaid
 
 import android.accessibilityservice.AccessibilityService
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
+import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
@@ -12,18 +14,22 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.min
 
 /**
  * An opening quote mark in the strip under the keyboard, at the bottom left, where Android puts its "hide keyboard"
- * arrow. While listening it widens into a bar over that strip, which ends in the closing quote mark that finishes. Phones with three navigation buttons have no such strip, so there it
- * sits just above the keyboard.
+ * arrow. While listening it widens into a bar, where a pen writes between that mark and the closing one, which finishes.
+ * What is being said isn't shown: it comes when it's done. Messages take the whole strip. Phones with three navigation
+ * buttons have no such strip, so there it sits just above the keyboard.
  */
 @SuppressLint("ClickableViewAccessibility")
 class KeyboardBar(private val service: AccessibilityService, private val settings: Settings) {
@@ -49,9 +55,10 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         setImageResource(R.drawable.ic_quote_open)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
+    private val pen = PenLine(service).apply { contentDescription = service.getString(R.string.mic_notification) }
     private val label = TextView(service).apply {
         maxLines = 1
-        ellipsize = TextUtils.TruncateAt.START // the newest words stay in view
+        ellipsize = TextUtils.TruncateAt.END
         textSize = 15f
         typeface = service.resources.getFont(R.font.schibsted_grotesk)
         setPadding(8.dp(), 0, 4.dp(), 0)
@@ -67,10 +74,18 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     internal val root = LinearLayout(service).apply {
         gravity = Gravity.CENTER_VERTICAL
         addView(main, LinearLayout.LayoutParams(BUTTON_WIDTH.dp(), HEIGHT.dp()))
-        addView(mark, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = 16.dp() })
-        addView(label, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(cancel, LinearLayout.LayoutParams(HEIGHT.dp(), HEIGHT.dp()))
+        addView(mark, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addView(pen, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        addView(label, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(end, LinearLayout.LayoutParams(60.dp(), HEIGHT.dp()).apply { marginEnd = RIM.dp() })
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                val button = min(view.width, BUTTON_WIDTH.dp())
+                outline.setRoundRect(0, 0, button + ((view.width - button) * opened).toInt(), view.height, BAR_HEIGHT.dp() / 2f)
+            }
+        }
     }
     private val params = LayoutParams(
         BUTTON_WIDTH.dp(), HEIGHT.dp(), LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -87,7 +102,11 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private var attached = false
     /** What the end of the bar offers, or null while there is only the button. */
     private var stage: End? = null
+    /** There is something to say, instead of the pen writing. */
+    private var message = false
     private var problem = false
+    /** How far the bar has grown out of the button, from 0 to 1. */
+    private var opened = 1f
     private val expanded get() = stage != null
     private var keyboard = Rect()
 
@@ -111,43 +130,57 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         attached = false
     }
 
-    fun idle() = set(null, "")
-    fun starting() = set(End.Finish, "")
+    fun idle() = set(null)
+
+    /** Not recording yet. */
+    fun starting() {
+        pen.clear()
+        set(End.Finish)
+        if (!attached || !ValueAnimator.areAnimatorsEnabled()) return
+        ValueAnimator.ofFloat(0f, 1f).setDuration(220).apply {
+            interpolator = DecelerateInterpolator(2f)
+            addUpdateListener {
+                opened = it.animatedValue as Float
+                root.invalidateOutline()
+            }
+        }.start()
+    }
+
+    fun listening() = pen.write()
     fun failed(message: String) = set(End.Retry, message, problem = true)
     fun note(message: String) = set(End.Done, message)
-    fun working(message: String? = null) = set(End.Working, message ?: label.text)
-
-    fun text(value: String) {
-        label.text = value
+    fun working(message: String? = null) {
+        pen.settle()
+        set(End.Working, message)
     }
 
-    fun level(value: Float) {
-        // Speech sits around 0.02 to 0.2.
-        val scale = 1f + (value * 3f).coerceAtMost(0.3f)
-        mark.pivotX = mark.width / 2f
-        mark.pivotY = mark.height.toFloat()
-        mark.animate().scaleX(scale).scaleY(scale).setDuration(100).start()
-    }
+    /** How loud the last tenth of a second was. */
+    fun level(value: Float) = pen.level(value)
 
     fun haptic() {
         root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
 
-    private fun set(stage: End?, message: CharSequence, problem: Boolean = false) {
+    private fun set(stage: End?, message: String? = null, problem: Boolean = false) {
         this.stage = stage
+        this.message = message != null
         this.problem = problem
-        mark.animate().cancel()
-        mark.scaleX = 1f
-        mark.scaleY = 1f
-        main.visibility = if (stage == null) View.VISIBLE else View.GONE
-        for (part in listOf(mark, label, end)) part.visibility = if (stage == null) View.GONE else View.VISIBLE
-        cancel.visibility = if (stage != null && stage != End.Done) View.VISIBLE else View.GONE
+        fun View.showIf(shown: Boolean) {
+            visibility = if (shown) View.VISIBLE else View.GONE
+        }
+        main.showIf(stage == null)
+        mark.showIf(stage != null)
+        end.showIf(stage != null)
+        pen.showIf(stage != null && message == null)
+        label.showIf(message != null)
+        cancel.showIf(stage != null && stage != End.Done)
+        mark.layoutParams = LinearLayout.LayoutParams(mark.layoutParams).apply { marginStart = if (stage == End.Done) 16.dp() else 0 }
         if (stage != null) {
             end.setImageResource(stage.icon)
             end.contentDescription = service.getString(stage.description)
             end.isEnabled = stage != End.Working
         }
-        label.text = message
+        label.text = message.orEmpty()
         colors()
         place()
     }
@@ -163,6 +196,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         main.imageTintList = ColorStateList.valueOf(look.onButton)
         mark.imageTintList = ColorStateList.valueOf(look.mark)
         label.setTextColor(look.onBar)
+        pen.lineColor = look.onBar
+        pen.penColor = look.mark
         cancel.background = null
         cancel.imageTintList = ColorStateList.valueOf(look.onBar)
         end.background = pill(look.end)
@@ -174,11 +209,13 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         if (keyboard.isEmpty) return
         val threeButtons = windows.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0
         val (x, y) = settings.buttonOffset
-        params.x = keyboard.left + MARGIN.dp() + if (expanded) 0 else x.dp()
+        val most = keyboard.width() - 2 * MARGIN.dp()
+        params.width = if (!expanded) BUTTON_WIDTH.dp() else if (message) most else min(most, WRITING_WIDTH.dp())
+        // The bar opens where the button is, as far as there is room.
+        params.x = keyboard.left + MARGIN.dp() + if (expanded) x.dp().coerceIn(0, most - params.width) else x.dp()
         params.y = y.dp() + if (threeButtons) keyboard.top - (HEIGHT + 4).dp() else keyboard.bottom - (HEIGHT + LIFT).dp()
         if (expanded) params.y -= RIM.dp()
         params.height = if (expanded) BAR_HEIGHT.dp() else HEIGHT.dp()
-        params.width = if (expanded) keyboard.width() - 2 * MARGIN.dp() else BUTTON_WIDTH.dp()
         if (attached) windows.updateViewLayout(root, params)
     }
 
@@ -221,6 +258,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     private companion object {
         const val BUTTON_WIDTH = 56
+        const val WRITING_WIDTH = 256
         const val HEIGHT = 44
         const val RIM = 2 // of the bar, around the button at its end
         const val BAR_HEIGHT = HEIGHT + 2 * RIM

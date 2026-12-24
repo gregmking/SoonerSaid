@@ -56,12 +56,7 @@ class DictationService : AccessibilityService() {
 
         val live = LiveTranscriber(
             speech, recording, scope,
-            onText = { text ->
-                whileListening {
-                    bar.text(text)
-                    heard(text)
-                }
-            },
+            onText = { text -> whileListening { heard(text) } },
             onRefused = { error ->
                 scope.launch {
                     refusal = error
@@ -253,7 +248,7 @@ class DictationService : AccessibilityService() {
             }
             state = State.Listening
             // Only now is anything being recorded.
-            bar.text("Listening…")
+            bar.listening()
             bar.haptic()
             Log.i(TAG, "Listening after ${SystemClock.elapsedRealtime() - pressed} ms")
             if (new.refusal != null) stopRefused()
