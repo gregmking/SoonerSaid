@@ -2,6 +2,7 @@ package com.gregmking.soonersaid
 
 import android.app.Activity
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -17,10 +18,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -36,11 +39,15 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -204,12 +211,20 @@ fun ButtonPicture(look: ButtonLook, dark: Boolean) = Row(verticalAlignment = Ali
 }
 
 @Composable
-fun BarPicture(look: ButtonLook, text: String) = Row(
-    Modifier.fillMaxWidth().heightIn(min = 48.dp).background(Color(look.bar), CircleShape).padding(start = 16.dp, end = 2.dp),
-    Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+fun BarPicture(look: ButtonLook) = Row(
+    // It opens where the button is.
+    Modifier.padding(start = 48.dp).widthIn(max = 256.dp).fillMaxWidth().height(48.dp).background(Color(look.bar), CircleShape).padding(end = 2.dp),
+    verticalAlignment = Alignment.CenterVertically,
 ) {
+    Box(Modifier.size(44.dp), Alignment.Center) { Glyph(R.drawable.ic_close, Color(look.onBar)) }
     Quote(true, 17.dp, Color(look.mark))
-    Text(text, Modifier.weight(1f), Color(look.onBar), fontSize = 15.sp, maxLines = 1)
+    val density = LocalDensity.current.density
+    val writing = remember(density) { Handwriting(density) }
+    Canvas(Modifier.weight(1f).height(48.dp)) {
+        drawIntoCanvas {
+            writing.draw(it.nativeCanvas, size.width, size.height, look.onBar, look.mark, Handwriting.SAMPLE_TIME, size = Handwriting::sample)
+        }
+    }
     Box(Modifier.size(60.dp, 44.dp).background(Color(look.end), CircleShape), Alignment.Center) {
         Quote(false, 16.dp, Color(look.onEnd))
     }

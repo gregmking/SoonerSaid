@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import java.io.File
+import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -11,6 +12,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
 
 /** Draws the bar in every state and style, into build/screens/bar.png, and presses its buttons. */
 @RunWith(RobolectricTestRunner::class)
@@ -24,16 +26,37 @@ class KeyboardBarTest {
 
     private val states = listOf<KeyboardBar.() -> Unit>(
         { idle() },
-        { starting(); text("Let’s change Saturday to Sunday. The forecast looks") },
-        { starting(); text("The forecast looks awful"); working() },
+        { starting() },
+        { talk() },
+        { talk(); working(); pass(200) },
+        { talk(); working(); pass(800) },
         { note("Copied, ready to paste") },
         { failed("ElevenLabs limit reached") },
     )
 
-    private fun layOut(expanded: Boolean) {
+    private val scrap = Canvas(Bitmap.createBitmap((354 * density).toInt(), (48 * density).toInt(), Bitmap.Config.ARGB_8888))
+
+    private fun layOut(width: Int) {
         fun exactly(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).toInt(), View.MeasureSpec.EXACTLY)
-        bar.root.measure(exactly(if (expanded) 354 else 56), exactly(if (expanded) 48 else 44))
+        bar.root.measure(exactly(width), exactly(if (width == 56) 44 else 48))
         bar.root.layout(0, 0, bar.root.measuredWidth, bar.root.measuredHeight)
+    }
+
+    /** Time goes by, and the bar is drawn as it does. */
+    private fun pass(milliseconds: Long) = repeat((milliseconds / 20).toInt()) {
+        ShadowSystemClock.advanceBy(Duration.ofMillis(20))
+        layOut(256)
+        bar.root.draw(scrap)
+    }
+
+    /** Four seconds, with a pause for thought in the middle. */
+    private fun talk() {
+        bar.starting()
+        bar.listening()
+        repeat(40) {
+            bar.level(if (it < 3 || it in 22..29) 0.001f else 0.05f + 0.04f * (it % 3))
+            pass(100)
+        }
     }
 
     @Test fun drawn() {
@@ -45,7 +68,7 @@ class KeyboardBarTest {
             settings.darkButton = dark
             states.forEachIndexed { column, state ->
                 bar.state()
-                layOut(expanded = column > 0)
+                layOut(if (column == 0) 56 else if (column < 5) 256 else 354)
                 canvas.save()
                 canvas.translate(column * 370 * density, row * 60 * density)
                 canvas.clipRect(0f, 0f, 370 * density, 60 * density)

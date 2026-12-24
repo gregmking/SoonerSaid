@@ -211,7 +211,7 @@ fun StylePage(settings: Settings, back: () -> Unit) = SettingsPage("Button", bac
                 }
                 KeyboardEnd(dark, Modifier.clearAndSetSemantics {}) {
                     ButtonPicture(look, dark)
-                    BarPicture(look, "The forecast looks")
+                    BarPicture(look)
                 }
             }
         }
