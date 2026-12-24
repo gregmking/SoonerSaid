@@ -33,7 +33,7 @@ class DictationService : AccessibilityService() {
     private enum class State { Idle, Starting, Listening, Finishing, Failed }
 
     /** The field a take was started in, and the text around its cursor (null where the app doesn't tell). */
-    private class Target(val generation: Int, val packageName: String?, val fieldId: Int, val inputType: Int, val around: Pair<String, String>?)
+    private class Target(val generation: Int, val packageName: String?, val fieldId: Int, val around: Pair<String, String>?, val place: Place)
 
     private inner class Take(val target: Target) {
         val language = settings.language
@@ -41,9 +41,8 @@ class DictationService : AccessibilityService() {
         val audio = ByteArrayOutputStream()
         var loudest = 0f
 
-        // Lists and paragraphs, where there is a key and the field has room for them.
-        val cleaner = if (settings.layout && settings.groqKey.isNotEmpty() && isMultiLine(target.inputType)) Cleaner(http, settings.groqKey) else null
-        val ahead = cleaner?.let { FormatAhead(scope, allowance) { text -> it.clean(text, terms) } }
+        /** Null without a key: then the transcript is typed as it comes. */
+        private val ahead = settings.groqKey.takeIf(String::isNotEmpty)?.let { FormatAhead(scope, cleaner::allowsGuess, ::clean) }
         private var heard = ""
         private var quietChunks = 0
         private var pause: Job? = null
@@ -84,11 +83,18 @@ class DictationService : AccessibilityService() {
         /** Also called on the tap that ends the take: often every word has been heard by then. */
         fun formatAhead() {
             pause?.cancel()
-            val text = tidy(heard)
-            if (cleaner?.worthwhile(text) == true) ahead?.begin(text)
+            ahead?.begin(heard, target.place)
         }
 
-        fun tidy(text: String) = if (settings.dropHesitations && language == "en") Tidy.dropHesitations(text) else text
+        /** [text] as it should be typed at [place], or as it is when it can't be cleaned up. */
+        suspend fun cleanedUp(text: String, place: Place): String {
+            if (ahead == null || text.isBlank()) return text
+            val ready = ahead.result(text, place)
+            Log.i(TAG, if (ready != null) "Cleaned up ahead" else "Cleaning up now")
+            return ready ?: clean(text, place) ?: text
+        }
+
+        private suspend fun clean(text: String, place: Place) = cleaner.clean(settings.groqKey, text, terms, place)
 
         fun close() {
             pause?.cancel()
@@ -98,12 +104,12 @@ class DictationService : AccessibilityService() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val allowance = Allowance(SystemClock::elapsedRealtime)
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
+    private val cleaner by lazy { Cleaner(http, Cleaner.prompt(this)) }
     private lateinit var settings: Settings
     private lateinit var bar: KeyboardBar
 
@@ -190,8 +196,9 @@ class DictationService : AccessibilityService() {
         work = scope.launch {
             val started = generation
             val info = field
-            val target = Target(started, info?.packageName, info?.fieldId ?: 0, info?.inputType ?: 0, around())
-            if (settings.layout && settings.groqKey.isNotEmpty()) Cleaner(http, settings.groqKey).warmUp()
+            val around = around()
+            val target = Target(started, info?.packageName, info?.fieldId ?: 0, around, Place.of(info, around))
+            if (settings.groqKey.isNotEmpty()) cleaner.warmUp(settings.groqKey)
             MicService.start(this@DictationService) { ok ->
                 if (state != State.Starting) return@start
                 val new = Take(target)
@@ -270,12 +277,10 @@ class DictationService : AccessibilityService() {
     }
 
     private suspend fun deliver(current: Take, transcript: String) {
-        var text = current.tidy(transcript)
-        if (current.cleaner?.worthwhile(text) == true) {
-            val ready = current.ahead?.result(text)
-            Log.i(TAG, if (ready != null) "Formatted ahead" else "Formatting now")
-            text = ready ?: current.cleaner.clean(text, current.terms) ?: text
-        }
+        // The cursor may have moved since the take began. If the field is gone, the text is copied, fit for where it was.
+        val around = around()
+        val place = if (isSameField(current.target, around)) Place.of(field, around) else current.target.place
+        val text = current.cleanedUp(transcript, place)
         val message = if (text.isEmpty()) null else insert(current.target, text)
         end()
         when {
@@ -288,12 +293,8 @@ class DictationService : AccessibilityService() {
     /** Types [text] at the cursor, or copies it if the field is gone. Returns what to tell the user, if anything. */
     private suspend fun insert(target: Target, text: String): String? {
         val before = around()
-        val info = field
-        // Apps restart input at odd times, so a new session is fine if it's the same field with the same text.
-        val sameField = info != null && !isPassword(info.inputType) && (generation == target.generation ||
-            (info.packageName == target.packageName && info.fieldId == target.fieldId && before == target.around))
         val connection = inputMethod?.currentInputConnection
-        if (!sameField || connection == null) return copy(text)
+        if (!isSameField(target, before) || connection == null) return copy(text)
         connection.commitText(Tidy.fit(text, before?.first.orEmpty(), before?.second.orEmpty()), 1, null)
         // Some fields, such as certain address bars, quietly ignore it.
         if (before != null) {
@@ -306,6 +307,13 @@ class DictationService : AccessibilityService() {
         return null
     }
 
+    /** Apps restart input at odd times, so a new session is fine if it's the same field with the same text. */
+    private fun isSameField(target: Target, around: Pair<String, String>?): Boolean {
+        val info = field ?: return false
+        return !isPassword(info.inputType) && (generation == target.generation ||
+            (info.packageName == target.packageName && info.fieldId == target.fieldId && around == target.around))
+    }
+
     private fun copy(text: String): String {
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Dictation", text))
         return "Copied, ready to paste"
@@ -316,7 +324,7 @@ class DictationService : AccessibilityService() {
         if (isPassword(field?.inputType ?: 0)) return null
         val connection = inputMethod?.currentInputConnection ?: return null
         return withContext(Dispatchers.IO) {
-            val near = connection.getSurroundingText(60, 10, 0) ?: return@withContext null
+            val near = connection.getSurroundingText(300, 100, 0) ?: return@withContext null
             val text = near.text.toString()
             val start = minOf(near.selectionStart, near.selectionEnd)
             val end = maxOf(near.selectionStart, near.selectionEnd)
@@ -370,9 +378,6 @@ class DictationService : AccessibilityService() {
             else -> false
         }
     }
-
-    private fun isMultiLine(type: Int) =
-        type and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0 || type and InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE != 0
 
     private companion object {
         const val TAG = "SoonerSaid"

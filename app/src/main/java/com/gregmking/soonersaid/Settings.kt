@@ -22,15 +22,6 @@ class Settings(context: Context) {
         get() = prefs.getString("language", null) ?: Locale.getDefault().language
         set(value) = prefs.edit { putString("language", value.trim().lowercase()) }
 
-    var dropHesitations: Boolean
-        get() = prefs.getBoolean("drop_hesitations", true)
-        set(value) = prefs.edit { putBoolean("drop_hesitations", value) }
-
-    /** Paragraphs and lists, where there is a Groq key. */
-    var layout: Boolean
-        get() = prefs.getBoolean("layout", true)
-        set(value) = prefs.edit { putBoolean("layout", value) }
-
     var buttonStyle: ButtonStyle
         get() = ButtonStyle.entries.find { it.name == prefs.getString("button_style", null) } ?: ButtonStyle.Signature
         set(value) = prefs.edit { putString("button_style", value.name) }

@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -30,8 +29,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -176,13 +173,6 @@ fun LinkRow(name: String, about: String, onClick: () -> Unit) = ListRow(Modifier
     Words(name, about)
     Glyph(R.drawable.ic_next, palette.accent)
 }
-
-@Composable
-fun SwitchRow(name: String, about: String, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) =
-    ListRow(Modifier.toggleable(on, enabled, Role.Switch, onValueChange = onChange)) {
-        Words(name, about)
-        Switch(on, null, enabled = enabled, colors = SwitchDefaults.colors(checkedTrackColor = Blue, checkedThumbColor = Color.White))
-    }
 
 /** How far setup has come: [done] of four. */
 @Composable
