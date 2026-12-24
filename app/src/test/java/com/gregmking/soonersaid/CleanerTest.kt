@@ -27,7 +27,7 @@ class CleanerTest {
     private var time = 0L
     private val told = mutableListOf<Pair<String, Requests>>()
     private val cleaner by lazy {
-        Cleaner(OkHttpClient(), Cleaner.prompt(RuntimeEnvironment.getApplication()), server.url("/v1").toString(), { time }) { _, model, left -> told += model to left }
+        Cleaner(OkHttpClient(), Cleaner.instructions(RuntimeEnvironment.getApplication()), server.url("/v1").toString(), { time }) { _, model, left -> told += model to left }
     }
 
     @Before fun start() = server.start()
@@ -51,7 +51,7 @@ class CleanerTest {
         assertTrue(messages.getJSONObject(0).getString("content").startsWith("You turn dictation into written text"))
         assertEquals(
             "<words>Siobhan</words>\n<field>com.app, one line</field>\n<before>We should </before>\n<after> today</after>\n<transcript>Buy milk.</transcript>",
-            messages.getJSONObject(1).getString("content"),
+            messages.getJSONObject(messages.length() - 1).getString("content"),
         )
     }
 

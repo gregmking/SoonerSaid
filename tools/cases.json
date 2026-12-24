@@ -37,7 +37,7 @@
  {"name": "decimal", "transcript": "The baby weighs three point four kilos.", "want": ["The baby weighs 3.4 kilos.", "The baby weighs 3.4 kg."]},
  {"name": "version", "transcript": "Update it to version two point one point three.", "want": ["Update it to version 2.1.3."]},
  {"name": "room number", "transcript": "We're in room two oh four.", "want": ["We're in room 204."]},
- {"name": "measurements", "transcript": "The shelf is six feet by two and a half feet.", "want": ["The shelf is 6 feet by 2.5 feet.", "The shelf is six feet by two and a half feet.", "The shelf is 6 feet by 2½ feet.", "The shelf is 6 feet by 2 1/2 feet.", "The shelf is 6 feet by 2 and a half feet."]},
+ {"name": "measurements", "transcript": "The shelf is six feet by two and a half feet.", "want": ["The shelf is 6 feet by 2.5 feet.", "The shelf is six feet by two and a half feet.", "The shelf is 6 feet by 2½ feet.", "The shelf is 6 feet by 2 1/2 feet.", "The shelf is 6 feet by 2 and a half feet.", "The shelf is 6 ft by 2.5 ft."]},
  {"name": "a small number in a sentence", "transcript": "I have one question.", "want": ["I have one question."]},
  {"name": "street address", "transcript": "My address is forty two Maple Street, Springfield.", "want": ["My address is 42 Maple Street, Springfield."]},
  {"name": "address field", "field": "com.app, postal address, one line", "transcript": "one twenty Oak Avenue apartment three B", "want": ["120 Oak Avenue, Apartment 3B", "120 Oak Avenue Apartment 3B", "120 Oak Avenue, Apt 3B", "120 Oak Avenue, Apt. 3B"]},

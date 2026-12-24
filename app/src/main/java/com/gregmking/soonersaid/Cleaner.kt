@@ -18,13 +18,15 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * Turns a transcript into clean text, with a model on Groq. How it does that is written in assets/cleanup.txt, not here:
- * tools/evaluate.py tries that file on real cases. [Sense] has the last word on what comes back. When it has doubts, the
- * second model is asked too: two that leave out the same did so because the speaker took it back.
+ * Turns a transcript into clean text, with a model on Groq. How it does that is written in assets/cleanup.txt and shown in
+ * assets/examples.json, not here: tools/evaluate.py tries those on real cases. [Sense] has the last word on what comes
+ * back. When it has doubts, the second model is asked too: two that leave out the same did so because the speaker took
+ * it back.
  */
 class Cleaner(
     private val http: OkHttpClient,
-    private val prompt: String,
+    /** The messages that come before the transcript, from [instructions]. */
+    private val instructions: List<JSONObject>,
     private val base: String = "https://api.groq.com/openai/v1",
     now: () -> Long = SystemClock::elapsedRealtime,
     /** Told the key, the model and what is left of its requests, whenever the service says so. */
@@ -95,9 +97,7 @@ class Cleaner(
             .put("temperature", 0)
             .put(
                 "messages",
-                JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", prompt))
-                    .put(JSONObject().put("role", "user").put("content", message(transcript, terms, place))),
+                JSONArray(instructions).put(says("user", message(transcript, terms, place))),
             )
         val request = Request.Builder().url("$base/chat/completions")
             .header("Authorization", "Bearer $apiKey")
@@ -119,7 +119,20 @@ class Cleaner(
         private const val TAG = "SoonerSaid"
         val MODELS = listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b")
 
-        fun prompt(context: Context) = context.assets.open("cleanup.txt").bufferedReader().use { it.readText().trim() }
+        /** What to do, and then the examples, as if they had been asked and answered before. */
+        fun instructions(context: Context): List<JSONObject> {
+            fun read(name: String) = context.assets.open(name).bufferedReader().use { it.readText().trim() }
+            val examples = JSONArray(read("examples.json"))
+            return listOf(says("system", read("cleanup.txt"))) + (0 until examples.length()).map(examples::getJSONObject).flatMap {
+                val place = Place(it.optString("before"), it.optString("after"), it.optString("field"))
+                listOf(
+                    says("user", message(it.getString("transcript"), listOf(it.optString("words")), place)),
+                    says("assistant", it.getString("typed")),
+                )
+            }
+        }
+
+        private fun says(role: String, text: String) = JSONObject().put("role", role).put("content", text)
 
         /** tools/evaluate.py sends the same. */
         fun message(transcript: String, terms: List<String>, place: Place) = listOf(
