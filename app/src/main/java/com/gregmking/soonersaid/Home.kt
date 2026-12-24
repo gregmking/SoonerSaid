@@ -120,7 +120,15 @@ private fun SettingsPage(title: String, back: () -> Unit, content: @Composable C
 @Composable
 fun WordsPage(settings: Settings, back: () -> Unit) = SettingsPage("Your words", back) {
     Text("Names and unusual words you use, so they are spelled your way.")
-    Entry(settings.dictionaryText, "Words", "One per line", lines = 6) { settings.dictionaryText = it }
+    var leftOut by remember { mutableStateOf(Terms.of(settings.dictionaryText).leftOut) }
+    Entry(settings.dictionaryText, "Words", "One per line", lines = 6) {
+        settings.dictionaryText = it
+        leftOut = Terms.of(it).leftOut
+    }
+    if (leftOut.isNotEmpty()) Text(
+        "Not used: ${leftOut.take(3).joinToString { "“$it”" }}${if (leftOut.size > 3) " and ${leftOut.size - 3} more" else ""}. " +
+            "There is room for 100 entries and 1,000 characters, and an entry can have up to ${Terms.WORDS} words and ${Terms.LONGEST} characters.",
+    )
 }
 
 @Composable

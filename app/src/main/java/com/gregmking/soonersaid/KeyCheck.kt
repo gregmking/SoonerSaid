@@ -2,32 +2,47 @@ package com.gregmking.soonersaid
 
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/** Asks a service whether it knows a key. */
-class KeyCheck(val service: String, private val url: String, private val header: String, private val prefix: String = "") {
+/** Asks a service whether it knows a key, and whether the key may do what it's for. */
+class KeyCheck(
+    val service: String, private val url: String, private val header: String, private val prefix: String = "",
+    /** Where speech is sent to, when keys can be kept from that. */
+    private val speechUrl: String? = null,
+) {
+    enum class Answer { Works, Refused, NoSpeech }
+
     /** Null when it can't be told, such as without a connection. */
-    suspend fun works(key: String): Boolean? = try {
-        val request = Request.Builder().url(url).header(header, prefix + key).build()
-        http.newCall(request).reply()
-        true
-    } catch (e: HttpError) {
-        when {
-            // A key can be limited to speech to text. It's a good one, though it may not ask about the account.
-            "missing_permissions" in e.body -> true
-            e.code == 401 -> false
-            else -> null
-        }
+    suspend fun ask(key: String): Answer? = try {
+        val known = ask(Request.Builder().url(url), key)
+        if (known == Answer.Works && speechUrl != null) {
+            // Without a recording there is nothing to transcribe or to charge for: only whether the key may is answered.
+            val nothing = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("model_id", "scribe_v3").build()
+            if (ask(Request.Builder().url(speechUrl).post(nothing), key, limited = Answer.NoSpeech) == Answer.NoSpeech) Answer.NoSpeech else known
+        } else known
     } catch (_: IOException) {
         null
     } catch (_: IllegalArgumentException) {
-        false // It has characters no key has.
+        Answer.Refused // It has characters no key has.
+    }
+
+    private suspend fun ask(request: Request.Builder, key: String, limited: Answer = Answer.Works): Answer? = try {
+        http.newCall(request.header(header, prefix + key).build()).reply()
+        Answer.Works
+    } catch (e: HttpError) {
+        when {
+            // A key can be limited to some of what the service does. That it may not ask about the account is fine.
+            "missing_permissions" in e.body -> limited
+            e.code == 401 -> Answer.Refused
+            else -> null
+        }
     }
 
     companion object {
         private val http by lazy { OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build() }
-        val elevenLabs = KeyCheck("ElevenLabs", "$ELEVENLABS/v1/user", "xi-api-key")
+        val elevenLabs = KeyCheck("ElevenLabs", "$ELEVENLABS/v1/user", "xi-api-key", speechUrl = "$ELEVENLABS/v1/speech-to-text")
         val groq = KeyCheck("Groq", "https://api.groq.com/openai/v1/models", "Authorization", "Bearer ")
     }
 }

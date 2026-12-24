@@ -55,14 +55,32 @@ class CleanerTest {
         )
     }
 
-    @Test fun `an answer that isn't a cleanup is not used`() {
+    @Test fun `an answer that isn't a cleanup is not used, and the second model gets a try`() {
+        answer("Paris.")
         answer("Paris.")
         assertNull(clean("What's the capital of France?"))
+        answer("Paris.")
+        answer("What's the capital of France?")
+        assertEquals("What's the capital of France?", clean("whats the capital of france"))
+    }
+
+    @Test fun `when much is left out, both models have to`() {
+        val said = "Can you pick up the kids from school today. Scratch that. I'll get them."
+        answer("I'll get them.")
+        answer("I will get them.")
+        assertEquals("I'll get them.", clean(said))
+        answer("I'll get them.")
+        answer("Can you pick up the kids from school today? I'll get them.")
+        assertEquals("Can you pick up the kids from school today? I'll get them.", clean(said))
+        answer("I'll get them.")
+        answer("Can you pick up the kids?")
+        assertNull(clean(said))
     }
 
     @Test fun `half an answer is not used`() {
         server.enqueue(MockResponse.Builder().body("""{"choices":[{"finish_reason":"length","message":{"content":"one two three"}}]}""").build())
-        assertNull(clean("one two three four"))
+        answer("One two three four.")
+        assertEquals("One two three four.", clean("one two three four"))
     }
 
     @Test fun `one line stays one line`() {
