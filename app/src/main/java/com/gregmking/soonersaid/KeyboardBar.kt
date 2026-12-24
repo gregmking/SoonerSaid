@@ -141,7 +141,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         mark.scaleY = 1f
         main.visibility = if (stage == null) View.VISIBLE else View.GONE
         for (part in listOf(mark, label, end)) part.visibility = if (stage == null) View.GONE else View.VISIBLE
-        cancel.visibility = if (stage == End.Finish || stage == End.Retry) View.VISIBLE else View.GONE
+        cancel.visibility = if (stage != null && stage != End.Done) View.VISIBLE else View.GONE
         if (stage != null) {
             end.setImageResource(stage.icon)
             end.contentDescription = service.getString(stage.description)
