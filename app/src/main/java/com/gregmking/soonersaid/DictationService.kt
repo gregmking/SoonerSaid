@@ -66,7 +66,7 @@ class DictationService : AccessibilityService() {
         var refusal: HttpError? = null
 
         /** Null without a key: then the transcript is typed as it comes. */
-        private val ahead = settings.groqKey.takeIf(String::isNotEmpty)?.let { FormatAhead(scope, cleaner::allowsGuess, ::clean) }
+        private val ahead = settings.groqKey.takeIf(String::isNotEmpty)?.let { FormatAhead(scope, cleaner::allowsGuess) { text, place -> clean(text, place, guess = true) } }
         private var heard = ""
         private var quietChunks = 0
         private var pause: Job? = null
@@ -155,7 +155,7 @@ class DictationService : AccessibilityService() {
             recorder.stop()
         }
 
-        private suspend fun clean(text: String, place: Place) = cleaner.clean(settings.groqKey, text, terms, place)
+        private suspend fun clean(text: String, place: Place, guess: Boolean = false) = cleaner.clean(settings.groqKey, text, terms, place, guess)
 
         fun close() {
             rest()
@@ -172,6 +172,12 @@ class DictationService : AccessibilityService() {
         .build()
     private val cleaner by lazy { Cleaner(http, Cleaner.prompt(this), onRequests = settings::setRequests) }
     private val history by lazy { History.of(this) }
+    private val outbox by lazy {
+        Outbox(
+            scope, history, ready = { state != State.Failed && state != State.Finishing && settings.elevenLabsKey.isNotEmpty() },
+            hasBackup = { backup() != null }, deliver = ::deliverSaved,
+        )
+    }
     private val audio by lazy { getSystemService(AudioManager::class.java) }
     /** Music and the like pause for as long as this is held. */
     private val hush = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE).setOnAudioFocusChangeListener {}.build()
@@ -184,14 +190,11 @@ class DictationService : AccessibilityService() {
     private var recheck: Job? = null
     /** Puts the bar away once there has been time to read it. */
     private var hold: Job? = null
-    private var sending: Job? = null
-    /** One recording is on its way: it isn't sent twice. */
-    private var uploading = false
     /** A saved recording that has become text, which the user hasn't been told yet. */
     private var news: String? = null
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            scope.launch { sendSaved() }
+            scope.launch { outbox.send() }
         }
     }
     private var generation = 0
@@ -396,7 +399,7 @@ class DictationService : AccessibilityService() {
     /** The button is free again. What was saved is sent when it can be. */
     private fun release() {
         end()
-        sendSaved()
+        outbox.send()
     }
 
     private fun explain(e: IOException?) = when ((e as? HttpError)?.code) {
@@ -440,7 +443,7 @@ class DictationService : AccessibilityService() {
             }
         }
         // There is a connection, so whatever else is waiting can go too.
-        sendSaved()
+        outbox.send()
     }
 
     /** Types [text] at the cursor. Copies it and returns null if the field is gone. */
@@ -471,77 +474,44 @@ class DictationService : AccessibilityService() {
         hold?.cancel()
         bar.idle()
         work = scope.launch {
+            val old = typed?.text.orEmpty()
+            val around = around(300 + old.length)
             val connection = inputMethod?.currentInputConnection
             val info = field
-            val sameField = connection != null && info != null && info.packageName == target.packageName && info.fieldId == target.fieldId
-            if (typed != null) {
-                val near = if (sameField) around(typed.text.length) else null
-                if (connection == null || near == null || near.selected.isNotEmpty() || near.before != typed.text) {
-                    return@launch if (exact != null) {
-                        copy(exact)
-                        note("Exact words copied")
-                    } else problem("The text has changed")
-                }
-                connection.deleteSurroundingText(typed.text.length, 0)
-                if (exact == null) {
-                    if (typed.replaced.isNotEmpty()) connection.commitText(typed.replaced, 1, null)
-                    return@launch
-                }
-                // The other app takes a moment, and what is before the cursor decides about a space.
-                delay(75)
+            val sameField = info != null && info.packageName == target.packageName && info.fieldId == target.fieldId
+            val untouched = typed == null || around != null && around.selected.isEmpty() && around.before.endsWith(old)
+            if (connection == null || !sameField || !untouched) {
+                return@launch if (exact != null) {
+                    copy(exact)
+                    note("Exact words copied")
+                } else problem("The text has changed")
             }
-            val around = around()
-            if (!sameField || connection == null) {
-                copy(exact.orEmpty())
-                note("Exact words copied")
-            } else connection.commitText(Tidy.fit(exact.orEmpty(), around?.before.orEmpty(), around?.after.orEmpty()), 1, null)
+            // No waiting from here on: a new take cancels this, and mustn't do so with the old text gone and the new not there.
+            if (old.isNotEmpty()) connection.deleteSurroundingText(old.length, 0)
+            val new = if (exact == null) typed?.replaced.orEmpty() else Tidy.fit(exact, around?.before.orEmpty().removeSuffix(old), around?.after.orEmpty())
+            if (new.isNotEmpty()) connection.commitText(new, 1, null)
         }
     }
 
-    /** Sends the saved recordings, now and a few times later when that fails. Their text goes in the list of recent dictations. */
-    private fun sendSaved() {
-        if (uploading || history.unsent.value.isEmpty() || settings.elevenLabsKey.isEmpty()) return
-        sending?.cancel()
-        sending = scope.launch {
-            for (wait in listOf(0L, 60_000L, 300_000L, 1_800_000L)) {
-                delay(wait)
-                // The one on the bar is the user's to try again or let go.
-                if (state != State.Failed && state != State.Finishing && sendAllSaved()) return@launch
-            }
+    /** What was said in a saved recording goes in the list of recent dictations. */
+    private suspend fun deliverSaved(file: File, recording: Recording) {
+        val terms = settings.dictionary
+        val heard = try {
+            transcribe(Speech(http, settings.elevenLabsKey, settings.languages, terms), backup(), recording, Settled()).text
+        } catch (e: IOException) {
+            Log.w(TAG, "A saved recording can't be sent yet: ${e.message}")
+            throw e
         }
-    }
-
-    /** Whether there is no use in trying again soon. */
-    private suspend fun sendAllSaved(): Boolean {
-        uploading = true
-        try {
-            for (file in history.unsent.value) {
-                val recording = withContext(Dispatchers.IO) { Recording.read(file) } ?: continue
-                val terms = settings.dictionary
-                val heard = try {
-                    transcribe(Speech(http, settings.elevenLabsKey, settings.languages, terms), backup(), recording, Settled()).text
-                } catch (e: IOException) {
-                    Log.w(TAG, "A saved recording can't be sent yet: ${e.message}")
-                    if (e is HttpError && e.code in listOf(401, 402, 403)) return true
-                    // Something about this one: the others may be fine.
-                    if (e is HttpError && e.code < 500 && e.code != 429) continue
-                    return false
-                }
-                val cleaned = if (heard.isBlank() || settings.groqKey.isEmpty()) null else cleaner.clean(settings.groqKey, heard, terms, Place())
-                val text = cleaned?.ifEmpty { null } ?: heard
-                // Deleted in the app meanwhile, or sent from the bar.
-                if (file !in history.unsent.value) continue
-                if (text.isNotBlank()) {
-                    history.add(Said(file.madeAt, text, heard.takeIf { it != text }))
-                    news = text
-                }
-                history.drop(file)
-                tellNews()
-            }
-            return true
-        } finally {
-            uploading = false
+        val cleaned = if (heard.isBlank() || settings.groqKey.isEmpty()) null else cleaner.clean(settings.groqKey, heard, terms, Place())
+        val text = cleaned?.ifEmpty { null } ?: heard
+        // Deleted in the app meanwhile.
+        if (file !in history.unsent.value) return
+        if (text.isNotBlank()) {
+            history.add(Said(file.madeAt, text, heard.takeIf { it != text }))
+            news = text
         }
+        history.drop(file)
+        tellNews()
     }
 
     /** Once there is a keyboard to say it on, and nothing else to say. */
@@ -681,7 +651,7 @@ class DictationService : AccessibilityService() {
 
         /** Sends the saved recordings now, if the button is on. */
         fun sendNow() {
-            running?.sendSaved()
+            running?.outbox?.sendEverything()
         }
     }
 }

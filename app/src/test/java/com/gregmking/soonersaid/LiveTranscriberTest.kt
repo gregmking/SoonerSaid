@@ -318,6 +318,21 @@ class LiveTranscriberTest {
         assertEquals(3, asked.size)
     }
 
+    @Test fun `Groq works out a language it doesn't know by that code`() = runBlocking {
+        val asked = CopyOnWriteArrayList<Boolean>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val named = "name=\"language\"" in request.body!!.utf8()
+                asked += named
+                return if (named) MockResponse.Builder().code(400).build() else MockResponse.Builder().body("""{"text":"Hei."}""").build()
+            }
+        }
+        recording.add(ByteArray(BYTES_PER_SECOND))
+        val speech = Speech(OkHttpClient(), "key", listOf("nb"), emptyList())
+        assertEquals("Hei.", GroqSpeech("key", server.url("/groq").toString()).transcribe(speech, recording, Settled()))
+        assertEquals(listOf(true, false), asked.toList())
+    }
+
     @Test fun `when neither can, the first one's reason is given`() = runBlocking {
         serve { path -> MockResponse.Builder().code(if (path.startsWith("/groq")) 429 else 401).build() }
         recording.add(ByteArray(BYTES_PER_SECOND))

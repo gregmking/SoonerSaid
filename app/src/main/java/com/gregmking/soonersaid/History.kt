@@ -16,6 +16,7 @@ data class Said(val at: Long, val text: String, val heard: String? = null)
 /** The last dictations, and recordings that are still to be sent. Both stay on this phone and out of its backups. */
 class History(private val folder: File) {
     private val saidFile = File(folder, "recent.json")
+    private val aside = File(folder, "recent.json.part")
     private val recordings = File(folder, "unsent")
 
     private val _said = MutableStateFlow(read())
@@ -27,6 +28,8 @@ class History(private val folder: File) {
     val unsent: StateFlow<List<File>> = _unsent.asStateFlow()
 
     init {
+        // Android stopped the app while it wrote these.
+        recordings.listFiles { file -> file.extension == "part" }?.forEach(File::delete)
         // Up to version 1.1.0 there was room for one.
         val old = File(folder, "unsent.pcm")
         if (old.exists() && recordings.isReady() && old.renameTo(File(recordings, "${old.lastModified()}.pcm"))) _unsent.value = list()
@@ -36,7 +39,12 @@ class History(private val folder: File) {
     fun add(new: Said) = write((listOf(new) + _said.value).take(MOST))
 
     @Synchronized
-    fun clear() = write(emptyList())
+    fun clear() {
+        _said.value = emptyList()
+        // Deleted rather than written anew, which takes room.
+        saidFile.delete()
+        aside.delete()
+    }
 
     /** Null when there is no room for it. */
     @Synchronized
@@ -77,7 +85,6 @@ class History(private val folder: File) {
         _said.value = all
         val json = JSONArray(all.map { JSONObject().put("at", it.at).put("text", it.text).putOpt("heard", it.heard) })
         try {
-            val aside = File(folder, "recent.json.part")
             aside.writeText(json.toString())
             aside.renameTo(saidFile)
         } catch (_: IOException) {

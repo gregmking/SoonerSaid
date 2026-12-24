@@ -45,6 +45,22 @@ class HistoryTest {
         assertEquals(listOf(same, second), history.unsent.value)
     }
 
+    @Test fun `nothing is left behind of what was cleared or couldn't be saved`() {
+        val history = History(folder)
+        history.add(Said(1, "Text"))
+        history.clear()
+        assertFalse(File(folder, "recent.json").exists())
+        val file = history.save(sound, 1_000)!!
+        val half = File(file.path + ".part").apply { writeText("half") }
+        assertEquals(listOf(file), History(folder).unsent.value)
+        assertFalse(half.exists())
+        // A folder with something in it can't be replaced by a file.
+        val taken = File(folder, "taken").apply { mkdirs() }
+        File(taken, "something").writeText("")
+        sound.save(taken)
+        assertFalse(File(taken.path + ".part").exists())
+    }
+
     @Test fun `a recording from an earlier version is taken along`() {
         sound.save(File(folder, "unsent.pcm"))
         assertEquals(1, History(folder).unsent.value.size)

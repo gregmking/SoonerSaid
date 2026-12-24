@@ -26,8 +26,12 @@ class Recording(private var bytes: ByteArray = ByteArray(30 * BYTES_PER_SECOND),
     /** Written aside first, so a file that exists is a whole one. */
     fun save(file: File) {
         val aside = File(file.path + ".part")
-        aside.writeBytes(slice(0))
-        aside.renameTo(file)
+        try {
+            aside.writeBytes(slice(0))
+            aside.renameTo(file)
+        } finally {
+            aside.delete() // Only still there if that failed.
+        }
     }
 
     companion object {
