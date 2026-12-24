@@ -19,8 +19,8 @@ class Settings(context: Context) {
 
     /** Two-letter code, or empty to detect it. */
     var language: String
-        get() = prefs.getString("language", null) ?: Locale.getDefault().language
-        set(value) = prefs.edit { putString("language", value.trim().lowercase()) }
+        get() = Languages.code(prefs.getString("language", null) ?: Locale.getDefault().toLanguageTag())
+        set(value) = prefs.edit { putString("language", value) }
 
     var buttonStyle: ButtonStyle
         get() = ButtonStyle.entries.find { it.name == prefs.getString("button_style", null) } ?: ButtonStyle.Signature
