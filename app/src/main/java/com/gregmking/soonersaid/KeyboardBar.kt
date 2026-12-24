@@ -7,6 +7,7 @@ import android.content.res.ColorStateList
 import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
@@ -62,6 +63,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         textSize = 15f
         typeface = service.resources.getFont(R.font.schibsted_grotesk)
         setPadding(8.dp(), 0, 4.dp(), 0)
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val cancel = ImageButton(service).apply {
         setImageResource(R.drawable.ic_close)
@@ -71,6 +73,17 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private val end = ImageButton(service).apply {
         setOnClickListener { if (stage == End.Done) onCancel() else onMain() }
     }
+    /** What can still be done about what just happened. There is never more than two. */
+    private val actions = List(2) {
+        TextView(service).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 15f
+            typeface = Typeface.create(service.resources.getFont(R.font.schibsted_grotesk), Typeface.BOLD)
+            setPadding(12.dp(), 0, 12.dp(), 0)
+        }
+    }
     internal val root = LinearLayout(service).apply {
         gravity = Gravity.CENTER_VERTICAL
         addView(main, LinearLayout.LayoutParams(BUTTON_WIDTH.dp(), HEIGHT.dp()))
@@ -79,6 +92,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         addView(pen, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         addView(label, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(end, LinearLayout.LayoutParams(60.dp(), HEIGHT.dp()).apply { marginEnd = RIM.dp() })
+        for (action in actions) addView(action, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, HEIGHT.dp()))
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -100,14 +114,16 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     }
 
     private var attached = false
-    /** What the end of the bar offers, or null while there is only the button. */
+    val visible get() = attached
+    /** What the end of the bar offers, or null while there is only the button, or the button with [offering]. */
     private var stage: End? = null
     /** There is something to say, instead of the pen writing. */
     private var message = false
     private var problem = false
+    private var offering = false
     /** How far the bar has grown out of the button, from 0 to 1. */
     private var opened = 1f
-    private val expanded get() = stage != null
+    private val expanded get() = stage != null || offering
     private var keyboard = Rect()
 
     init {
@@ -149,6 +165,12 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     fun listening() = pen.write()
     fun failed(message: String) = set(End.Retry, message, problem = true)
     fun note(message: String) = set(End.Done, message)
+
+    /** Says something while listening goes on. Without a message, the pen is back. */
+    fun remark(message: String?) = set(End.Finish, message)
+
+    /** The button as it is, for a next dictation, and beside it what can be done about the last. */
+    fun offer(message: String?, vararg choices: Pair<String, () -> Unit>) = set(null, message, choices = choices.toList())
     fun working(message: String? = null) {
         pen.settle()
         set(End.Working, message)
@@ -161,10 +183,19 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
 
-    private fun set(stage: End?, message: String? = null, problem: Boolean = false) {
+    private fun set(stage: End?, message: String? = null, problem: Boolean = false, choices: List<Pair<String, () -> Unit>> = emptyList()) {
         this.stage = stage
         this.message = message != null
         this.problem = problem
+        offering = choices.isNotEmpty()
+        // The screen would go off in the middle of a long dictation, and take the keyboard with it.
+        params.flags = if (stage == End.Finish) params.flags or LayoutParams.FLAG_KEEP_SCREEN_ON else params.flags and LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+        actions.forEachIndexed { i, view ->
+            val choice = choices.getOrNull(i)
+            view.visibility = if (choice == null) View.GONE else View.VISIBLE
+            view.text = choice?.first
+            view.setOnClickListener { choice?.second?.invoke() }
+        }
         fun View.showIf(shown: Boolean) {
             visibility = if (shown) View.VISIBLE else View.GONE
         }
@@ -196,6 +227,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         main.imageTintList = ColorStateList.valueOf(look.onButton)
         mark.imageTintList = ColorStateList.valueOf(look.mark)
         label.setTextColor(look.onBar)
+        for (action in actions) action.setTextColor(look.onBar)
         pen.lineColor = look.onBar
         pen.penColor = look.mark
         cancel.background = null

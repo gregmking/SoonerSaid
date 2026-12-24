@@ -31,7 +31,10 @@ class KeyboardBarTest {
         { talk(); working(); pass(200) },
         { talk(); working(); pass(800) },
         { note("Copied, ready to paste") },
-        { failed("ElevenLabs limit reached") },
+        { failed("ElevenLabs limit reached. Saved.") },
+        { offer(null, "Undo" to {}, "Exact words" to {}) },
+        { offer("Cancelled", "Undo" to {}) },
+        { remark("1 minute left") },
     )
 
     private val scrap = Canvas(Bitmap.createBitmap((354 * density).toInt(), (48 * density).toInt(), Bitmap.Config.ARGB_8888))
@@ -68,7 +71,7 @@ class KeyboardBarTest {
             settings.darkButton = dark
             states.forEachIndexed { column, state ->
                 bar.state()
-                layOut(if (column == 0) 56 else if (column < 5) 256 else 354)
+                layOut(if (column == 0) 56 else if (column < 5 || column == 7) 256 else 354)
                 canvas.save()
                 canvas.translate(column * 370 * density, row * 60 * density)
                 canvas.clipRect(0f, 0f, 370 * density, 60 * density)
@@ -85,6 +88,21 @@ class KeyboardBarTest {
         val found = ArrayList<View>()
         bar.root.findViewsWithText(found, service.getString(description), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
         found.single { it.visibility == View.VISIBLE && it.isEnabled }.performClick()
+    }
+
+    @Test fun `offers what can still be done, beside the button`() {
+        var main = 0
+        val done = ArrayList<String>()
+        bar.onMain = { main++ }
+        bar.offer(null, "Undo" to { done += "undo" }, "Exact words" to { done += "exact" })
+        fun choice(text: String) = ArrayList<View>().also { bar.root.findViewsWithText(it, text, View.FIND_VIEWS_WITH_TEXT) }.single()
+        choice("Undo").performClick()
+        choice("Exact words").performClick()
+        press(R.string.dictate)
+        assertEquals(listOf("undo", "exact") to 1, done to main)
+        val undo = choice("Undo")
+        bar.idle()
+        assertEquals(View.GONE, undo.visibility)
     }
 
     @Test fun pressed() {

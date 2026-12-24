@@ -59,7 +59,7 @@ enum class Hitch(val title: String, val about: String, val fix: String, val goTo
 }
 
 @Composable
-fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis(), go: (Screen) -> Unit) {
+fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis(), recent: String = recentLine(emptyList(), 0), go: (Screen) -> Unit) {
     val p = palette
     val (hero, ink, mark) = if (hitch == null) Triple(Blue, Color.White, Pink) else Triple(Pink, Ink, Blue)
     SystemBars(hero, p.ground)
@@ -82,6 +82,7 @@ fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis
         }
         UsagePanel(settings, now, calm = hitch != null)
         val groq = settings.groqKey.isNotEmpty()
+        LinkRow("Recent dictations", recent) { go(Screen.Recent) }
         val words = settings.dictionary
         LinkRow(
             "Your words",
@@ -102,7 +103,7 @@ fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis
 
 /** A page of settings with a way back. */
 @Composable
-private fun SettingsPage(title: String, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun SettingsPage(title: String, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val p = palette
     SystemBars(p.ground, p.ground)
     Column(Modifier.fillMaxSize().background(p.ground).safeTop().safeBottom()) {
