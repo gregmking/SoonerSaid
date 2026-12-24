@@ -2,9 +2,9 @@ package com.gregmking.soonersaid
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.LocaleList
 import androidx.core.content.edit
 import java.time.YearMonth
-import java.util.Locale
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -59,10 +59,15 @@ class Settings(context: Context) {
         awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }.conflate()
 
-    /** Two-letter code, or empty to detect it. */
-    var language: String
-        get() = Languages.code(prefs.getString("language", null) ?: Locale.getDefault().toLanguageTag())
-        set(value) = prefs.edit { putString("language", value) }
+    /** The language the user chose, in two letters, empty for any, or null to go by the phone's settings. */
+    var language: String?
+        get() = prefs.getString("language", null)?.let(Languages::code)
+        set(value) = prefs.edit { if (value == null) remove("language") else putString("language", value) }
+
+    /** What may be spoken. Empty when it can be anything. */
+    val languages: List<String>
+        get() = language?.let { listOf(it).filter(String::isNotEmpty) }
+            ?: Languages.ofPhone(LocaleList.getDefault().run { List(size(), ::get) })
 
     var buttonStyle: ButtonStyle
         get() = ButtonStyle.entries.find { it.name == prefs.getString("button_style", null) } ?: ButtonStyle.Signature

@@ -1,0 +1,45 @@
+# Try it on a phone
+
+What the automatic tests can't see. Go through it with the release build before publishing, and note the phone, Android
+version and keyboard next to anything that is off.
+
+## Phones and keyboards
+
+- [ ] Pixel with Gboard
+- [ ] Samsung with Samsung Keyboard
+- [ ] A phone with SwiftKey, or another keyboard
+- [ ] Three navigation buttons: the button sits just above the keyboard and covers no key
+- [ ] Landscape, a floating or one-handed keyboard, and a tablet or foldable if there is one
+
+On each: the button is in a good place, can be held and dragged, opens the bar, and goes away with the keyboard.
+
+## Typing
+
+- [ ] WhatsApp, Gmail, Chrome's address bar, Google Docs, Slack: the text arrives once, in the right spot
+- [ ] In the middle of a sentence, and over selected text
+- [ ] **Undo** takes it back and restores what was selected. **Exact words** replaces it
+- [ ] After typing something else, **Undo** changes nothing and says so
+- [ ] No button in a password field, and a private browser tab adds nothing to "Recent dictations"
+
+## Recording
+
+- [ ] Music pauses, and goes on afterwards
+- [ ] The screen stays on for longer than its usual timeout, and goes off normally afterwards
+- [ ] "1 minute left" shows after nine minutes, and the text arrives after ten
+- [ ] A call in the middle: what was said before it is typed
+- [ ] A Bluetooth headset is connected
+- [ ] Cancel, then **Undo**
+
+## Without a connection
+
+- [ ] Airplane mode: it says "Saved", and the button works again after a few seconds
+- [ ] Two recordings are waiting under "Recent dictations", also after a restart of the phone
+- [ ] Back online: both become text, and the bar says so
+- [ ] From Wi-Fi to mobile data in the middle of a sentence
+
+## Services
+
+- [ ] With real keys, the main screen shows what is left at both services
+- [ ] A key without Speech to Text permission is reported
+- [ ] A used-up ElevenLabs account or a wrong key: "Groq stepped in"
+- [ ] Two languages on the phone: switch in the middle of a sentence, and compare a few short phrases with one language

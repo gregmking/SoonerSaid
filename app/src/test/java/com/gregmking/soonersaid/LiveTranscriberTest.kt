@@ -37,7 +37,7 @@ class LiveTranscriberTest {
     private val texts = CopyOnWriteArrayList<String>()
     private val refusals = CopyOnWriteArrayList<Int>()
     private val recording = Recording()
-    private val live by lazy { LiveTranscriber(speech(), recording, scope, { texts += it }, { refusals += it.code }).apply { begin("Dear Ana, ") } }
+    private val live by lazy { LiveTranscriber(speech(*languages), recording, scope, { texts += it }, { refusals += it.code }).apply { begin("Dear Ana, ") } }
 
     /** One connection as the service sees it. [greeting] is what it says first. */
     private inner class Connection(val request: RecordedRequest, val greeting: List<JSONObject>) : WebSocketListener() {
@@ -70,7 +70,8 @@ class LiveTranscriberTest {
     private fun committed(segment: Int, text: String) =
         JSONObject().put("message_type", "committed_transcript").put("segment_index", segment).put("text", text)
 
-    private fun speech() = Speech(OkHttpClient(), "key", "en", listOf("Siobhan"), server.url("").toString().trimEnd('/'))
+    private var languages = arrayOf("en")
+    private fun speech(vararg languages: String = arrayOf("en")) = Speech(OkHttpClient(), "key", languages.toList(), listOf("Siobhan"), server.url("").toString().trimEnd('/'))
 
     @Before fun start() {
         server.dispatcher = object : Dispatcher() {
@@ -278,6 +279,60 @@ class LiveTranscriberTest {
         assertEquals(2, requests)
         // Nothing is left to send.
         assertEquals("All.", transcribeRest(speech(), recording, Settled("All.", recording.size)))
+    }
+
+    @Test fun `with several languages it follows a switch, or takes the first when that isn't allowed`() = runBlocking {
+        languages = arrayOf("en", "es")
+        greetings = { n -> listOf(if (n == 0) JSONObject().put("message_type", "invalid_request") else started("b")) }
+        answers = { committed(0, "Hola there.") }
+        live.open()
+        speak(5)
+        assertEquals("Hola there.", live.finish())
+        val (first, second) = connections.map { it.request.url }
+        assertEquals("true" to null, first.queryParameter("multilang_mode") to first.queryParameter("language_code"))
+        assertEquals(listOf(null, "en", "es"), listOf("multilang_mode", "language_code", "secondary_languages").map(second::queryParameter))
+    }
+
+    /** Answers a request to either service by its path. */
+    private fun serve(answer: (String) -> MockResponse) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = answer(request.url.encodedPath)
+        }
+    }
+
+    @Test fun `Groq steps in when ElevenLabs won't`() = runBlocking {
+        val asked = CopyOnWriteArrayList<String>()
+        val segments = """{"segments":[{"text":" The rest."},{"text":" Thank you.","no_speech_prob":0.9,"avg_logprob":-1.4}]}"""
+        serve { path ->
+            asked += path
+            if (path.startsWith("/groq")) MockResponse.Builder().body(segments).build() else MockResponse.Builder().code(402).build()
+        }
+        recording.add(ByteArray(3 * BYTES_PER_SECOND))
+        val settled = Settled("The start.", BYTES_PER_SECOND)
+        val groq = GroqSpeech("key", server.url("/groq").toString())
+        val result = transcribe(speech(), groq, recording, settled)
+        assertEquals("The start. The rest." to true, result.text to result.byBackup)
+        assertEquals(listOf("/v1/speech-to-text", "/groq/audio/transcriptions"), asked.toList())
+        // When ElevenLabs has already said no, it isn't asked again.
+        transcribe(speech(), groq, recording, settled, HttpError(402, okhttp3.Headers.headersOf()))
+        assertEquals(3, asked.size)
+    }
+
+    @Test fun `when neither can, the first one's reason is given`() = runBlocking {
+        serve { path -> MockResponse.Builder().code(if (path.startsWith("/groq")) 429 else 401).build() }
+        recording.add(ByteArray(BYTES_PER_SECOND))
+        for (groq in listOf(GroqSpeech("key", server.url("/groq").toString()), null)) {
+            val error = runCatching { transcribe(speech(), groq, recording, Settled()) }.exceptionOrNull()
+            assertEquals(401, (error as HttpError).code)
+        }
+    }
+
+    @Test fun `a wav file says what it holds`() {
+        val file = wav(ByteArray(BYTES_PER_SECOND) { 1 })
+        assertEquals(44 + BYTES_PER_SECOND, file.size)
+        assertEquals("RIFF", String(file, 0, 4))
+        assertEquals("data", String(file, 36, 4))
+        assertEquals(SAMPLE_RATE, java.nio.ByteBuffer.wrap(file).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(24))
     }
 
     @Test fun `a recording survives in a file`() {

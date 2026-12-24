@@ -144,7 +144,7 @@ fun AddButton(settingUp: Boolean, look: ButtonLook, blocked: () -> Unit, skip: (
                     Point("It can", "show its button, read the text next to the cursor and type what you say.")
                     Point(
                         "While you dictate,",
-                        "your voice goes to ElevenLabs and what you said to Groq, with a little of the text around the cursor.",
+                        "your voice goes to ElevenLabs, or to Groq if that fails. What you said goes to Groq, with a little of the text around the cursor.",
                     )
                     Point("Password fields", "are never read.")
                 }
@@ -220,7 +220,7 @@ fun Keys(settings: Settings, onReady: (Boolean) -> Unit = {}) = Column(verticalA
         settings.elevenLabsKey = it
         onReady(it.isNotBlank())
     }
-    Entry(settings.groqKey, "Groq key", "Recommended. Fixes grammar and punctuation, and adds paragraphs and lists.", KeyCheck.groq) {
+    Entry(settings.groqKey, "Groq key", "Recommended. Cleans up what you said, and transcribes when ElevenLabs can’t.", KeyCheck.groq) {
         settings.groqKey = it
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp)) {

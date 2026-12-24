@@ -50,7 +50,7 @@ class DictationService : AccessibilityService() {
 
     private inner class Take(val target: Deferred<Target>, val recording: Recording = Recording()) {
         private val terms = settings.dictionary
-        val speech get() = Speech(http, settings.elevenLabsKey, settings.language, terms)
+        val speech get() = Speech(http, settings.elevenLabsKey, settings.languages, terms)
         var loudest = 0f
         /** The microphone gave out before the user was done. */
         var cutShort = false
@@ -77,7 +77,8 @@ class DictationService : AccessibilityService() {
             onRefused = { error ->
                 scope.launch {
                     refusal = error
-                    if (take === this@Take && state == State.Listening) stopRefused()
+                    // With a backup, there is no reason to stop.
+                    if (backup() == null && take === this@Take && state == State.Listening) stopRefused()
                 }
             },
         )
@@ -307,7 +308,7 @@ class DictationService : AccessibilityService() {
             bar.listening()
             bar.haptic()
             Log.i(TAG, "Listening after ${SystemClock.elapsedRealtime() - pressed} ms")
-            if (new.refusal != null) stopRefused()
+            if (new.refusal != null && backup() == null) stopRefused()
         }
     }
 
@@ -365,6 +366,8 @@ class DictationService : AccessibilityService() {
         }
     }
 
+    private fun backup() = settings.groqKey.takeIf(String::isNotEmpty)?.let { GroqSpeech(it) }
+
     private fun retry() {
         val current = take ?: return
         hold?.cancel()
@@ -376,7 +379,8 @@ class DictationService : AccessibilityService() {
     private suspend fun transcribeAgain(current: Take) {
         try {
             val settled = current.live.settled.takeIf { it.text.isNotBlank() } ?: Settled()
-            deliver(current, transcribeRest(current.speech, current.recording, settled))
+            val transcript = transcribe(current.speech, backup(), current.recording, settled, current.refusal.also { current.refusal = null })
+            deliver(current, transcript.text, transcript.byBackup)
         } catch (e: IOException) {
             Log.w(TAG, "Transcription failed: ${e.message}")
             // It is kept until it goes through or is deleted, even if Android stops the app meanwhile.
@@ -402,7 +406,7 @@ class DictationService : AccessibilityService() {
         else -> "Couldn't transcribe"
     }
 
-    private suspend fun deliver(current: Take, transcript: String) {
+    private suspend fun deliver(current: Take, transcript: String, byBackup: Boolean = false) {
         val target = current.target.await()
         // The cursor may have moved since the take began. If the field is gone, the text is copied, fit for where it was.
         val around = around()
@@ -425,7 +429,14 @@ class DictationService : AccessibilityService() {
                 bar.haptic()
                 val exact = heard?.let { "Exact words" to { typeInstead(target, typed, it) } }
                 val undo = "Undo" to { typeInstead(target, typed, null) }
-                if (typed.canUndo) offer("Not cleaned up".takeIf { cleaned == null && current.cleans }, *listOfNotNull(undo, exact).toTypedArray())
+                if (typed.canUndo) offer(
+                    when {
+                        byBackup -> "Groq stepped in"
+                        cleaned == null && current.cleans -> "Not cleaned up"
+                        else -> null
+                    },
+                    *listOfNotNull(undo, exact).toTypedArray(),
+                )
             }
         }
         // There is a connection, so whatever else is waiting can go too.
@@ -508,7 +519,7 @@ class DictationService : AccessibilityService() {
                 val recording = withContext(Dispatchers.IO) { Recording.read(file) } ?: continue
                 val terms = settings.dictionary
                 val heard = try {
-                    transcribeRest(Speech(http, settings.elevenLabsKey, settings.language, terms), recording, Settled())
+                    transcribe(Speech(http, settings.elevenLabsKey, settings.languages, terms), backup(), recording, Settled()).text
                 } catch (e: IOException) {
                     Log.w(TAG, "A saved recording can't be sent yet: ${e.message}")
                     if (e is HttpError && e.code in listOf(401, 402, 403)) return true
