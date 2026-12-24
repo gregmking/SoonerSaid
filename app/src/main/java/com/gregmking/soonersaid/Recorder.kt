@@ -68,7 +68,7 @@ class Recorder(
         running = false
     }
 
-    /** Returns once the last chunk has been delivered; takes up to two tenths of a second. */
+    /** Returns once the last chunk has been delivered, so for when something may still be being said. Takes up to two tenths of a second. */
     fun finish() {
         stop()
         worker?.join(1000)

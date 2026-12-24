@@ -36,11 +36,12 @@ data class Settled(val text: String = "", val upTo: Int = 0) {
  *
  * The recording leads: whenever there is a connection, what the service hasn't had yet is sent. A connection that drops
  * is opened again and goes on where the service left off, or, when the service has forgotten, after the last settled text.
+ *
+ * Text is settled as soon as the service thinks the speaker is done, so that when they are, the last words are there.
  */
 class LiveTranscriber(
     private val speech: Speech,
     private val recording: Recording,
-    private val textBefore: String,
     private val scope: CoroutineScope,
     /** All text so far, as it changes. */
     private val onText: (String) -> Unit,
@@ -60,6 +61,8 @@ class LiveTranscriber(
     /** Where in the recording the service's session began. */
     private var sessionStart = 0
     private var firstChunk = true
+    /** What is in the field before the cursor. Until that is known, nothing is sent. */
+    private var textBefore: String? = null
 
     // Progress, in bytes of the recording.
     private var sent = 0
@@ -73,10 +76,21 @@ class LiveTranscriber(
     // What is being heard.
     private var loudest = 0f
     private var quietChunks = 0
+    /** Whether there has been any sound, or any words, that aren't on their way to being settled. */
+    private var sound = false
+    private var words = false
+    private var seemsDone = false
 
     @get:Synchronized
     var settled = Settled()
         private set
+
+    /** The connection can be opened before this, and sound recorded: it is sent once this is called. */
+    @Synchronized
+    fun begin(textBefore: String) {
+        this.textBefore = textBefore
+        send()
+    }
 
     @Synchronized
     fun open() {
@@ -88,6 +102,7 @@ class LiveTranscriber(
             .addQueryParameter("commit_strategy", "manual")
             .addQueryParameter("no_verbatim", "true") // leaves out "um" and the like, in any language
             .addQueryParameter("enable_session_resume", "true")
+            .addQueryParameter("keepalive_interval_ms", "1000") // in a pause too, it says whether the speaker seems done
             .apply {
                 if (speech.language.isNotEmpty()) addQueryParameter("language_code", speech.language)
                 speech.terms.forEach { addQueryParameter("keyterms", it) }
@@ -103,11 +118,18 @@ class LiveTranscriber(
     /** Call after each addition to the recording. */
     @Synchronized
     fun added(level: Float) {
+        if (finishing) return
         loudest = maxOf(loudest, level)
-        quietChunks = if (level < loudest * QUIET) quietChunks + 1 else 0
+        if (level <= loudest * QUIET) {
+            quietChunks++
+        } else {
+            quietChunks = 0
+            sound = true
+        }
         // The service settles text by itself at about 36 s. Doing it earlier, in a pause, avoids a cut inside a sentence.
         val seconds = (recording.size - lastCommit) / BYTES_PER_SECOND
-        if (seconds >= 30 || seconds >= 20 && quietChunks >= PAUSE) commit()
+        val pause = quietChunks >= PAUSE && sound
+        if (seconds >= 30 || pause && (seconds >= 20 || seconds >= 2 && seemsDone)) commit()
         send()
     }
 
@@ -115,11 +137,14 @@ class LiveTranscriber(
     suspend fun finish(): String {
         synchronized(this) {
             finishing = true
-            // The service hangs up on a commit after less than 0.3 s of sound.
-            val missing = lastCommit + BYTES_PER_SECOND * 3 / 10 - recording.size
-            if (missing > 0) recording.add(ByteArray(missing))
-            commit()
-            send()
+            if (sound || words) {
+                // The service hangs up on a commit after less than 0.3 s of sound.
+                val missing = lastCommit + BYTES_PER_SECOND * 3 / 10 - recording.size
+                if (missing > 0) recording.add(ByteArray(missing))
+                commit()
+                send()
+            }
+            completeIfDone()
         }
         return withTimeout(4_000) { result.await() }
     }
@@ -134,11 +159,15 @@ class LiveTranscriber(
     private fun commit() {
         lastCommit = recording.size
         commits.addLast(lastCommit)
+        sound = false
+        words = false
+        seemsDone = false
     }
 
     /** Sends what the service hasn't had, a second at a time. */
     @Synchronized
     private fun send() {
+        val textBefore = textBefore ?: return
         while (live && !waiting) {
             val commit = commits.getOrNull(commitsSent)
             val end = minOf(sent + BYTES_PER_SECOND, commit ?: recording.size)
@@ -195,11 +224,19 @@ class LiveTranscriber(
             "partial_transcript" -> {
                 attempts = 0
                 val partial = message.optString("text")
-                if (partial.isNotBlank()) onText(settled.and(partial, 0).text)
+                if (partial.isNotBlank()) {
+                    // While a commit is unanswered, this is still about what came before it.
+                    if (commits.isEmpty()) {
+                        words = true
+                        seemsDone = quietChunks >= 2 && message.optDouble("turn_probability", 0.0) >= DONE
+                    }
+                    onText(settled.and(partial, 0).text)
+                }
             }
             "committed_transcript" -> {
                 attempts = 0
                 settle(message)
+                onText(settled.text)
             }
             // Nothing was said since the last commit.
             "insufficient_audio_activity", "commit_throttled" -> settle(JSONObject())
@@ -274,6 +311,8 @@ class LiveTranscriber(
         /** Tenths of a second. */
         const val PAUSE = 4
         const val MAX_ATTEMPTS = 6
+        /** How sure the service has to be that the speaker is done. This is also what it goes by itself. */
+        const val DONE = 0.9
     }
 }
 
