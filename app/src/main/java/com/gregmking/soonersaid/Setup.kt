@@ -223,7 +223,10 @@ fun Keys(settings: Settings, onReady: (Boolean) -> Unit = {}) = Column(verticalA
     Entry(settings.groqKey, "Groq key", "Recommended. Fixes grammar and punctuation, and adds paragraphs and lists.", KeyCheck.groq) {
         settings.groqKey = it
     }
-    QuietLink("Get an ElevenLabs key") { links.openUri("https://elevenlabs.io/app/settings/api-keys") }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        QuietLink("Get an ElevenLabs key") { links.openUri("https://elevenlabs.io/app/settings/api-keys") }
+        QuietLink("Get a Groq key") { links.openUri("https://console.groq.com/keys") }
+    }
 }
 
 @Composable
@@ -232,20 +235,21 @@ fun Entry(initial: String, label: String, help: String, check: KeyCheck? = null,
     val p = palette
     val secret = check != null
     // A key is tried out once it stops changing.
-    var works by remember { mutableStateOf<Boolean?>(null) }
+    var answer by remember { mutableStateOf<KeyCheck.Answer?>(null) }
     if (check != null) LaunchedEffect(value) {
-        works = null
+        answer = null
         delay(700)
-        if (value.isNotBlank()) works = check.works(value.trim())
+        if (value.isNotBlank()) answer = check.ask(value.trim())
     }
-    val status = when (works) {
-        true -> "This key works."
-        false -> "${check?.service} doesn’t accept this key."
+    val status = when (answer) {
+        KeyCheck.Answer.Works -> "This key works."
+        KeyCheck.Answer.Refused -> "${check?.service} doesn’t accept this key."
+        KeyCheck.Answer.NoSpeech -> "This key isn’t allowed to turn speech into text. Turn on Speech to Text for it at ${check?.service}."
         null -> help
     }
     OutlinedTextField(
         value, { value = it; onChange(it) }, Modifier.fillMaxWidth(),
-        label = { Text(label) }, supportingText = { Text(status) }, isError = works == false, singleLine = lines == 1, minLines = lines,
+        label = { Text(label) }, supportingText = { Text(status) }, isError = answer == KeyCheck.Answer.Refused || answer == KeyCheck.Answer.NoSpeech, singleLine = lines == 1, minLines = lines,
         textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(14.dp),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = if (secret) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,

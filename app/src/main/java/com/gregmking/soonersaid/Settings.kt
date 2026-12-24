@@ -83,13 +83,7 @@ class Settings(context: Context) {
         get() = prefs.getString("dictionary", null).orEmpty()
         set(value) = prefs.edit { putString("dictionary", value) }
 
-    /** Within the live service's limits: 100 terms and 1,000 characters in all. */
-    val dictionary: List<String>
-        get() {
-            var room = 1000
-            return dictionaryText.lines().map(String::trim).filter { it.length in 1..50 }.distinct().take(100)
-                .takeWhile { room -= it.length; room >= 0 }
-        }
+    val dictionary: List<String> get() = Terms.of(dictionaryText).used
 
     /** Seconds recorded in the current calendar month. */
     val secondsThisMonth: Int

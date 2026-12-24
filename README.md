@@ -59,8 +59,9 @@ its button and type into the field you're using. It never reads password fields.
 3. With a Groq key, a language model turns the transcript into clean text (`Cleaner`). It is told where the text goes: what
    is around the cursor, and what kind of field it is (`Place`). The request goes out during pauses, so the answer is
    often ready when you finish (`FormatAhead`), as long as the plan has requests to spare (`Budget`).
-4. `Sense` checks that the answer is still what was said, and not a reply to it or a summary. If it isn't, or the model
-   can't be reached, the transcript is typed as it is.
+4. `Sense` checks that the answer is still what was said, and not a reply to it or a summary. If it isn't, the second
+   model is asked. When a lot is missing, both have to agree that you took it back. If neither helps, or Groq can't be
+   reached, the transcript is typed as it is.
 5. `Tidy` puts a space on either side where one is needed.
 
 What is left of your plans comes from the services themselves (`Usage`). ElevenLabs is asked only
@@ -75,7 +76,10 @@ phrases or grammar rules in the Kotlin code, and there shouldn't be. To change h
 
 1. Add what was said, and what should be typed, to [`tools/cases.json`](tools/cases.json).
 2. Edit the instructions in [`cleanup.txt`](app/src/main/assets/cleanup.txt). Prefer a general rule to a special case.
-3. Run `GROQ_API_KEY=... tools/evaluate.py`, which tries every case on the real model.
+3. Run `GROQ_API_KEY=... tools/evaluate.py`, which tries the cases on the real model, and their answers on `Sense`. Name
+   some cases to run only those: together they take about a day's worth of free requests.
+
+[`tools/checks.json`](tools/checks.json) lists what `Sense` has to say about a number of answers.
 
 `Setup` has the guided setup, `Home` the main screen and settings, `UsagePanel` what is left of your plans, `Look` and
 `ButtonLook` the colors and shared parts. The tests draw every screen and button state into `app/build/screens`.

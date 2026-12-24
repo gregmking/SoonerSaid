@@ -26,15 +26,39 @@ class SettingsTest {
         MockWebServer().use { server ->
             server.start()
             val check = KeyCheck("Test", server.url("/").toString(), "key")
-            suspend fun after(code: Int, body: String = "{}"): Boolean? {
+            suspend fun after(code: Int, body: String = "{}"): KeyCheck.Answer? {
                 server.enqueue(MockResponse.Builder().code(code).body(body).build())
-                return check.works("abc")
+                return check.ask("abc")
             }
-            assertEquals(true, after(200))
-            assertEquals(false, after(401, """{"detail":{"status":"invalid_api_key"}}"""))
-            assertEquals(true, after(401, """{"detail":{"status":"missing_permissions"}}"""))
+            assertEquals(KeyCheck.Answer.Works, after(200))
+            assertEquals(KeyCheck.Answer.Refused, after(401, """{"detail":{"status":"invalid_api_key"}}"""))
+            assertEquals(KeyCheck.Answer.Works, after(401, """{"detail":{"status":"missing_permissions"}}"""))
             assertEquals(null, after(503))
-            assertEquals(false, check.works("ключ"))
+            assertEquals(KeyCheck.Answer.Refused, check.ask("ключ"))
         }
+    }
+
+    @Test fun `a key that may not transcribe is told apart`() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val check = KeyCheck("Test", server.url("/user").toString(), "key", speechUrl = server.url("/speech").toString())
+            suspend fun after(code: Int, body: String): KeyCheck.Answer? {
+                server.enqueue(MockResponse.Builder().body("{}").build())
+                server.enqueue(MockResponse.Builder().code(code).body(body).build())
+                return check.ask("abc")
+            }
+            assertEquals(KeyCheck.Answer.NoSpeech, after(401, """{"detail":{"status":"missing_permissions"}}"""))
+            // It complains about the missing recording, so the key is fine.
+            assertEquals(KeyCheck.Answer.Works, after(422, "{}"))
+            assertEquals(KeyCheck.Answer.Works, after(503, "{}"))
+        }
+    }
+
+    @Test fun `words that the service doesn't take are left out, and said to be`() {
+        val terms = Terms.of("Siobhan\n\n Kubernetes \nSiobhan\none two three four five six\n${"x".repeat(51)}")
+        assertEquals(listOf("Siobhan", "Kubernetes"), terms.used)
+        assertEquals(2, terms.leftOut.size)
+        assertEquals(100, Terms.of((1..120).joinToString("\n")).used.size)
+        assertEquals(20, Terms.of((10..40).joinToString("\n") { "$it".padEnd(50, 'a') }).used.size)
     }
 }

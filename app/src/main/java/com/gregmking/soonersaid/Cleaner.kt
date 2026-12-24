@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import okhttp3.Call
 import okhttp3.Callback
@@ -18,7 +19,8 @@ import org.json.JSONObject
 
 /**
  * Turns a transcript into clean text, with a model on Groq. How it does that is written in assets/cleanup.txt, not here:
- * tools/evaluate.py tries that file on real cases. [Sense] has the last word on what comes back.
+ * tools/evaluate.py tries that file on real cases. [Sense] has the last word on what comes back. When it has doubts, the
+ * second model is asked too: two that leave out the same did so because the speaker took it back.
  */
 class Cleaner(
     private val http: OkHttpClient,
@@ -45,6 +47,7 @@ class Cleaner(
     /** The text as it should be typed, or null when no model gave a usable answer. */
     suspend fun clean(apiKey: String, transcript: String, terms: List<String>, place: Place): String? {
         val started = SystemClock.elapsedRealtime()
+        var doubtful: String? = null
         for ((model, budget) in models) {
             if (!budget.open) continue
             val answer = try {
@@ -56,19 +59,30 @@ class Cleaner(
                 val time = System.currentTimeMillis()
                 if (e.code == 429) Requests.read(e.headers, time, closedUntil = time + rest)?.let { onRequests(apiKey, model, it) }
                 continue
+            } catch (e: Unusable) {
+                Log.w(TAG, "No use in the answer of $model: ${e.message}")
+                continue
+            } catch (e: InterruptedIOException) {
+                Log.w(TAG, "$model took too long")
+                continue
             } catch (e: IOException) {
                 Log.w(TAG, "Cleanup skipped: ${e.message}")
                 return null
             } catch (_: JSONException) {
-                Log.w(TAG, "Cleanup skipped: unreadable reply")
-                return null
+                Log.w(TAG, "Unreadable reply from $model")
+                continue
             }
-            if (!Sense.isCleanup(transcript, answer, terms)) {
-                Log.i(TAG, "Cleanup refused: it isn't what was said")
-                return null
+            val verdict = Sense.check(transcript, answer, terms)
+            // Then the first answer it is: that is the better model's.
+            val agreed = doubtful?.takeIf { verdict == Sense.Verdict.Doubtful && Sense.agree(it, answer) }
+            if (verdict != Sense.Verdict.Fine && agreed == null) {
+                Log.i(TAG, "The answer of $model is $verdict")
+                if (verdict == Sense.Verdict.Doubtful && doubtful == null) doubtful = answer
+                continue
             }
             Log.i(TAG, "Cleanup took ${SystemClock.elapsedRealtime() - started} ms")
-            return if (place.oneLine) answer.replace(Regex("\\s*\\n\\s*"), " ").trim() else answer
+            val text = agreed ?: answer
+            return if (place.oneLine) text.replace(Regex("\\s*\\n\\s*"), " ").trim() else text
         }
         return null
     }
@@ -95,9 +109,11 @@ class Cleaner(
         Requests.read(reply.headers, System.currentTimeMillis())?.let { onRequests(apiKey, model, it) }
         val choice = JSONObject(reply.body).getJSONArray("choices").getJSONObject(0)
         // Half an answer would lose the rest of what was said.
-        if (choice.optString("finish_reason") == "length") throw IOException("The answer was cut off")
+        if (choice.optString("finish_reason") == "length") throw Unusable("it was cut off")
         return choice.getJSONObject("message").getString("content").trim(' ')
     }
+
+    private class Unusable(message: String) : IOException(message)
 
     companion object {
         private const val TAG = "SoonerSaid"
