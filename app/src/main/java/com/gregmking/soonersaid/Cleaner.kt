@@ -88,7 +88,10 @@ class Cleaner(
         val limit = 2_000L + transcript.length
         val reply = http.newBuilder().callTimeout(limit, TimeUnit.MILLISECONDS).build().newCall(request).reply()
         budget.read(reply.headers)
-        return JSONObject(reply.body).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim(' ')
+        val choice = JSONObject(reply.body).getJSONArray("choices").getJSONObject(0)
+        // Half an answer would lose the rest of what was said.
+        if (choice.optString("finish_reason") == "length") throw IOException("The answer was cut off")
+        return choice.getJSONObject("message").getString("content").trim(' ')
     }
 
     companion object {

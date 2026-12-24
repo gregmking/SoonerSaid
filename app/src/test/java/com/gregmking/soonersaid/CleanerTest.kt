@@ -59,6 +59,11 @@ class CleanerTest {
         assertNull(clean("What's the capital of France?"))
     }
 
+    @Test fun `half an answer is not used`() {
+        server.enqueue(MockResponse.Builder().body("""{"choices":[{"finish_reason":"length","message":{"content":"one two three"}}]}""").build())
+        assertNull(clean("one two three four"))
+    }
+
     @Test fun `one line stays one line`() {
         answer("milk\neggs")
         assertEquals("milk eggs", clean("milk eggs", Place(oneLine = true)))
