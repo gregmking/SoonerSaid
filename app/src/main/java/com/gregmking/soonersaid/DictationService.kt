@@ -133,7 +133,7 @@ class DictationService : AccessibilityService() {
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
-    private val cleaner by lazy { Cleaner(http, Cleaner.prompt(this)) }
+    private val cleaner by lazy { Cleaner(http, Cleaner.prompt(this), onRequests = settings::setRequests) }
     /** A recording that couldn't be sent, until it can or is dismissed. */
     private val unsent by lazy { File(noBackupFilesDir, "unsent.pcm") }
     private lateinit var settings: Settings
@@ -292,8 +292,17 @@ class DictationService : AccessibilityService() {
             val transcribed = SystemClock.elapsedRealtime()
             // Nothing at all, though there was sound: worth a second opinion.
             if (!text.isNullOrBlank()) deliver(current, text) else transcribeAgain(current)
+            checkCredits()
             // Times only, never what was said.
             Log.i(TAG, "Take of ${current.recording.seconds} s: transcript after ${transcribed - stopped} ms, done after ${SystemClock.elapsedRealtime() - stopped} ms")
+        }
+    }
+
+    /** So that the app shows a recent number, even when it's opened without a connection. */
+    private fun checkCredits() {
+        scope.launch {
+            delay(3_000) // The service counts a take once it's over.
+            CreditCheck(settings).refresh(maxAge = 60_000)
         }
     }
 

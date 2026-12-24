@@ -3,20 +3,16 @@ package com.gregmking.soonersaid
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -63,7 +59,7 @@ enum class Hitch(val title: String, val about: String, val fix: String, val goTo
 }
 
 @Composable
-fun Home(settings: Settings, hitch: Hitch?, go: (Screen) -> Unit) {
+fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis(), go: (Screen) -> Unit) {
     val p = palette
     val (hero, ink, mark) = if (hitch == null) Triple(Blue, Color.White, Pink) else Triple(Pink, Ink, Blue)
     SystemBars(hero, p.ground)
@@ -84,7 +80,7 @@ fun Home(settings: Settings, hitch: Hitch?, go: (Screen) -> Unit) {
             if (hitch == null) BigButton("Try it here", color = Pink, onColor = Ink) { go(Screen.Try) }
             else BigButton(hitch.fix) { go(hitch.goTo) }
         }
-        Meter(settings.secondsThisMonth, calm = hitch != null)
+        UsagePanel(settings, now, calm = hitch != null)
         val groq = settings.groqKey.isNotEmpty()
         val words = settings.dictionary
         LinkRow(
@@ -103,27 +99,6 @@ fun Home(settings: Settings, hitch: Hitch?, go: (Screen) -> Unit) {
         Spacer(Modifier.safeBottom())
     }
 }
-
-/** ElevenLabs counts its free plan in hours, and doesn't say how much is left in a way that fits: so this counts here. */
-@Composable
-private fun Meter(seconds: Int, calm: Boolean) {
-    val p = palette
-    val dark = p.ground != Color.White
-    val panel = if (calm) if (dark) p.field else Color(0xFFF1F2FB) else p.panel
-    val ink = if (calm) p.ink else p.onPanel
-    Column(Modifier.fillMaxWidth().background(panel).padding(horizontal = 24.dp, vertical = 18.dp), Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Text("Dictated this month", Modifier.weight(1f), ink)
-            Text("${(seconds + 59) / 60} min", color = ink, style = heavy(26))
-        }
-        Box(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(if (calm) if (dark) p.line else Color(0xFFCFD4F5) else p.track)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth((seconds / (FREE_MINUTES * 60f)).coerceAtMost(1f)).background(if (calm) p.accent else p.fill))
-        }
-        Text("ElevenLabs’ free plan covers about $FREE_MINUTES min", color = ink, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-private const val FREE_MINUTES = 150
 
 /** A page of settings with a way back. */
 @Composable

@@ -11,13 +11,20 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -31,7 +38,7 @@ class MainActivity : ComponentActivity() {
 enum class Screen { Welcome, Microphone, Button, Blocked, Accounts, Try, Home, Words, Style, Languages }
 
 @Composable
-fun App() {
+fun App(elevenLabs: String = ELEVENLABS) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
     var settingUp by rememberSaveable { mutableStateOf(!settings.setUp) }
@@ -74,6 +81,21 @@ fun App() {
         if (buttonOn && (screen == Screen.Button || screen == Screen.Blocked) || micAllowed && screen == Screen.Microphone) next()
         onPauseOrDispose {}
     }
+    // Both services are asked, or heard from, elsewhere too: the numbers are read again when they change.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    if (screen == Screen.Home) LaunchedEffect(lifecycle) {
+        fun look() { now = maxOf(now + 1, System.currentTimeMillis()) }
+        val check = CreditCheck(settings, elevenLabs)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            launch { settings.changes.collect { look() } }
+            while (true) {
+                look()
+                check.refresh(maxAge = 30_000)
+                delay(60_000)
+            }
+        }
+    }
     BackHandler(screen != Screen.Home && screen != Screen.Welcome) { back() }
 
     when (screen) {
@@ -90,7 +112,7 @@ fun App() {
                 settings.elevenLabsKey.isEmpty() -> Hitch.Key
                 else -> null
             }
-            Home(settings, hitch) { screen = it }
+            Home(settings, hitch, now) { screen = it }
         }
         Screen.Words -> WordsPage(settings, ::back)
         Screen.Style -> StylePage(settings, ::back)

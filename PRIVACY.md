@@ -6,8 +6,8 @@ Sooner Said has no accounts, no ads, no analytics and no crash reporting. The de
 
 ## What stays on your phone
 
-Your API keys, settings, list of names and terms, and a count of the seconds you dictated this month are kept in the
-app's private storage. They are left out of Android's backups and transfers to a new phone. Recordings are held in memory
+Your API keys, settings, list of names and terms, a count of the seconds you dictated this month, and what the services
+last said about your plan and what is left of it are kept in the app's private storage. They are left out of Android's backups and transfers to a new phone. Recordings are held in memory
 only while a dictation is being handled. One that couldn't be sent is saved in the app's private storage, so that it
 isn't lost if Android closes the app, and deleted as soon as it goes through or you dismiss it.
 
@@ -25,7 +25,9 @@ Everything below goes over an encrypted connection, using your own keys and unde
   the kind of field and its label, and your list of names and terms. Parts of a transcript may be sent while you are still
   talking.
 
-When the page with your keys is open, each key is also sent to its own service to check that it works.
+When the page with your keys is open, each key is also sent to its own service to check that it works. While the main
+screen is open, and after you dictate, your ElevenLabs key is used to ask ElevenLabs for your plan and how much of it is
+used.
 
 Like any online service, both see your phone's IP address. How long they keep what you send, and what they use it for, is
 up to their terms and your account settings with them.

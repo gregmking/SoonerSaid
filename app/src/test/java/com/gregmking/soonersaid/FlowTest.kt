@@ -29,13 +29,13 @@ class FlowTest {
     @Test fun setupLeadsThroughWhatIsMissing() {
         settings.setUp = false
         settings.elevenLabsKey = ""
-        compose.setContent { SoonerSaidTheme { App() } }
+        compose.setContent { SoonerSaidTheme { App("http://localhost:1") } }
         compose.onNodeWithText("Set up").performClick()
         compose.onNodeWithText("Allow the microphone").assertIsDisplayed()
     }
 
     @Test fun phonesAlreadyInUseSkipSetup() {
-        compose.setContent { SoonerSaidTheme { App() } }
+        compose.setContent { SoonerSaidTheme { App("http://localhost:1") } }
         compose.onNodeWithText("Turn it on").performClick()
         compose.onNodeWithText("Android blocked it").performClick()
         compose.onNodeWithText("If Android blocked it").assertIsDisplayed()

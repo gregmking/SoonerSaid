@@ -25,9 +25,11 @@ class Budget(private val now: () -> Long) {
         at = now()
     }
 
-    /** The limit was reached: the model rests for as long as the service asks, or a minute. */
-    fun close(headers: Headers) {
-        closedUntil = now() + ((headers["retry-after"]?.toDoubleOrNull() ?: 60.0) * 1000).toLong()
+    /** The limit was reached: the model rests for as long as the service asks, or a minute. Returns how many milliseconds. */
+    fun close(headers: Headers): Long {
+        val rest = ((headers["retry-after"]?.toDoubleOrNull() ?: 60.0) * 1000).toLong()
+        closedUntil = now() + rest
+        return rest
     }
 
     /** Whether a request that might turn out useless can be spared, and still leave room for the one that counts. */
