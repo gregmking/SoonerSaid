@@ -1,0 +1,88 @@
+package com.gregmking.soonersaid
+
+import android.accessibilityservice.AccessibilityService
+import android.graphics.Region
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.IBinder
+import android.view.Display
+import android.view.SurfaceControl
+import android.view.SurfaceControlViewHost
+import android.view.WindowManager
+import android.widget.ImageView
+import android.window.TrustedPresentationThresholds
+import androidx.annotation.RequiresApi
+import androidx.core.view.doOnAttach
+import java.util.function.Consumer
+
+/**
+ * A picture of the button inside the keyboard's own window, so that it slides in and out as one with the keyboard. It
+ * can't be touched: a window like that would take the focus from the app, and TalkBack wouldn't find it. The real button
+ * lies over it, unseen.
+ *
+ * There is one for as long as the service runs, as Android holds on to everything that was ever attached.
+ *
+ * [onSeen] is told when it comes on the screen, and when it leaves it or is covered. Android 15 is the first to tell.
+ */
+@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+class KeyboardPicture(private val service: AccessibilityService, width: Int, height: Int, onSeen: (Boolean) -> Unit) {
+    val view = ImageView(service).apply { scaleType = ImageView.ScaleType.CENTER }
+    private val windows = service.getSystemService(WindowManager::class.java)
+    private val display = service.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+    private val host = SurfaceControlViewHost(service, display, null as IBinder?)
+    private val content: SurfaceControlViewHost.SurfacePackage
+    private val listener = Consumer<Boolean> { onSeen(it) }
+
+    init {
+        view.doOnAttach {
+            view.rootSurfaceControl?.setTouchableRegion(Region())
+            // Any part of it will do, as soon as it has been there for a frame.
+            windows.registerTrustedPresentationListener(view.windowToken, TrustedPresentationThresholds(0.01f, 0.01f, 10), service.mainExecutor, listener)
+        }
+        host.setView(view, width, height)
+        content = checkNotNull(host.surfacePackage)
+    }
+
+    /** Nothing happens if that window isn't on the screen, or already has the picture. */
+    fun attach(windowId: Int) = service.attachAccessibilityOverlayToWindow(windowId, content.surfaceControl)
+
+    /** Pixels from the top left of the keyboard's window. */
+    fun move(x: Int, y: Int) = change { setPosition(it, x.toFloat(), y.toFloat()).setLayer(it, 1) }
+
+    fun show(shown: Boolean) = change { setVisibility(it, shown) }
+
+    fun release() {
+        windows.unregisterTrustedPresentationListener(listener)
+        change { reparent(it, null) }
+        content.release()
+        host.release()
+    }
+
+    private fun change(what: SurfaceControl.Transaction.(SurfaceControl) -> Unit) = SurfaceControl.Transaction().use {
+        it.what(content.surfaceControl)
+        it.apply()
+    }
+}
+
+/** Whether the picture can be relied on to show the button. The real button covers it, after which Android calls it unseen. */
+class Sighting {
+    private var seen = false
+    var reliable = false
+        private set
+
+    fun changed(seen: Boolean, covered: Boolean) {
+        this.seen = seen
+        if (seen) reliable = true else if (!covered) reliable = false
+    }
+
+    /** The keyboard has closed, or so it seems: just before it opens, that is old news. */
+    fun closed() {
+        reliable = seen
+    }
+
+    /** The keyboard opens with a new window surface, which doesn't have the picture yet. */
+    fun reopened() {
+        seen = false
+        reliable = false
+    }
+}

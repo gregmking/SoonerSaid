@@ -11,10 +11,12 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.SystemClock
+import android.provider.Settings.Secure
 import android.text.InputType
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import java.io.File
@@ -197,6 +199,9 @@ class DictationService : AccessibilityService() {
             scope.launch { outbox.send() }
         }
     }
+    private var attaching: Job? = null
+    /** The keyboard's window, and where the keyboard is in it. Null while it is closed. */
+    private var attachedTo: Pair<Int, Rect>? = null
     private var generation = 0
     private var field: EditorInfo? = null
 
@@ -228,6 +233,11 @@ class DictationService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // Comes just before the keyboard starts to slide in. Android tells the rest once it has stopped.
+            if (isKeyboard(event)) attach(event.windowId, opening = true) { event.source }
+            return
+        }
         updateBar()
         // The keyboard may still be sliding: look again once it has settled.
         recheck?.cancel()
@@ -244,7 +254,7 @@ class DictationService : AccessibilityService() {
         if (::bar.isInitialized) {
             work?.cancel()
             end()
-            bar.hide()
+            bar.release()
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
         }
         running = null
@@ -252,9 +262,32 @@ class DictationService : AccessibilityService() {
         return super.onUnbind(intent)
     }
 
+    /** Any app can send an event like it, but only the keyboard has its package name. */
+    private fun isKeyboard(event: AccessibilityEvent) = event.className == "android.inputmethodservice.SoftInputWindow" &&
+        Secure.getString(contentResolver, Secure.DEFAULT_INPUT_METHOD).orEmpty().startsWith("${event.packageName}/")
+
+    /** The keyboard is asked where its window is, which it may be too busy to say at once. */
+    private fun attach(windowId: Int, opening: Boolean, content: () -> AccessibilityNodeInfo?) {
+        attaching?.cancel()
+        attaching = scope.launch {
+            val frame = withContext(Dispatchers.IO) {
+                content()?.takeIf(AccessibilityNodeInfo::refresh)?.let { node -> Rect().also(node::getBoundsInScreen) }
+            }
+            if (frame != null && !frame.isEmpty) bar.attach(windowId, frame, opening)
+        }
+    }
+
     private fun updateBar() {
         val bounds = Rect()
-        windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.getBoundsInScreen(bounds)
+        val keyboard = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        keyboard?.getBoundsInScreen(bounds)
+        val found = keyboard?.takeUnless { bounds.isEmpty }?.let { it.id to bounds }
+        if (found != attachedTo) {
+            val another = found != null && attachedTo != null && found.first != attachedTo?.first
+            attachedTo = found
+            if (found != null) attach(found.first, opening = another) { keyboard.root }
+        }
+        bar.allow(!isPassword(field?.inputType ?: 0))
         when {
             // A keyboard that closes in the middle of a take leaves the bar where it was.
             bounds.isEmpty -> if (state == State.Idle) bar.hide()

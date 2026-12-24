@@ -9,6 +9,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -32,6 +33,9 @@ import kotlin.math.min
  * arrow. While listening it widens into a bar, where a pen writes between that mark and the closing one, which finishes.
  * What is being said isn't shown: it comes when it's done. Messages take the whole strip. Phones with three navigation
  * buttons have no such strip, so there it sits just above the keyboard.
+ *
+ * Android tells of a keyboard that opens or closes only once it has stopped moving. So that the button doesn't come and
+ * go late, what is seen of it is a [KeyboardPicture] in the keyboard's own window, where Android offers that.
  */
 @SuppressLint("ClickableViewAccessibility")
 class KeyboardBar(private val service: AccessibilityService, private val settings: Settings) {
@@ -129,6 +133,12 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private val expanded get() = stage != null || offering
     private var keyboard = Rect()
 
+    private var picture: KeyboardPicture? = null
+    private val sighting = Sighting()
+    /** The keyboard's window, which can be larger than the keyboard. */
+    private var frame = Rect()
+    private var allowed = true
+
     init {
         main.setOnTouchListener(DragOrTap())
         main.setOnClickListener { onMain() } // also how TalkBack presses it
@@ -147,6 +157,50 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     fun hide() {
         if (attached) windows.removeView(root)
         attached = false
+        sighting.closed()
+        fade()
+    }
+
+    /** Puts the picture of the button in the keyboard's window, which is at [frame]. It is [opening] if it wasn't there before. */
+    fun attach(windowId: Int, frame: Rect, opening: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        this.frame = Rect(frame)
+        // A keyboard that is only just opening is most likely where it was the last time.
+        if (keyboard.isEmpty || !frame.contains(keyboard)) {
+            if (hasThreeButtons()) return
+            keyboard = Rect(frame)
+        }
+        val picture = picture ?: KeyboardPicture(service, BUTTON_WIDTH.dp(), HEIGHT.dp()) {
+            sighting.changed(it, covered = attached)
+            fade()
+        }.apply {
+            view.setImageResource(R.drawable.ic_quote_open)
+            show(allowed)
+            picture = this
+        }
+        if (opening) sighting.reopened()
+        colors()
+        place()
+        if (!sighting.reliable) picture.attach(windowId)
+        fade()
+    }
+
+    /** Not over a password. */
+    fun allow(allowed: Boolean) {
+        if (allowed == this.allowed) return
+        this.allowed = allowed
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) picture?.show(allowed)
+    }
+
+    fun release() {
+        hide()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) picture?.release()
+        picture = null
+    }
+
+    /** The button isn't drawn where its picture is, or it would stay behind when the keyboard closes. It still takes the taps. */
+    private fun fade() {
+        main.alpha = if (sighting.reliable && !expanded) 0f else 1f
     }
 
     fun idle() = set(null)
@@ -216,6 +270,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
             end.isEnabled = stage != End.Working
         }
         label.text = message.orEmpty()
+        fade()
         colors()
         place()
     }
@@ -229,6 +284,11 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         }
         main.background = pill(look.button)
         main.imageTintList = ColorStateList.valueOf(look.onButton)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) picture?.view?.apply {
+            val plain = ButtonLook.of(service, settings.buttonStyle, dark)
+            background = pill(plain.button)
+            imageTintList = ColorStateList.valueOf(plain.onButton)
+        }
         mark.imageTintList = ColorStateList.valueOf(look.mark)
         label.setTextColor(look.onBar)
         for (action in actions) action.setTextColor(look.onBar)
@@ -243,17 +303,22 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     private fun place() {
         if (keyboard.isEmpty) return
-        val threeButtons = windows.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0
         val (x, y) = settings.buttonOffset
         val most = keyboard.width() - 2 * MARGIN.dp()
         params.width = if (!expanded) BUTTON_WIDTH.dp() else if (message) most else min(most, WRITING_WIDTH.dp())
         // The bar opens where the button is, as far as there is room.
         params.x = keyboard.left + MARGIN.dp() + if (expanded) x.dp().coerceIn(0, most - params.width) else x.dp()
-        params.y = y.dp() + if (threeButtons) keyboard.top - (HEIGHT + 4).dp() else keyboard.bottom - (HEIGHT + LIFT).dp()
+        params.y = y.dp() + if (hasThreeButtons()) keyboard.top - (HEIGHT + 4).dp() else keyboard.bottom - (HEIGHT + LIFT).dp()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            picture?.move(keyboard.left + MARGIN.dp() + x.dp() - frame.left, params.y - frame.top)
+        }
         if (expanded) params.y -= RIM.dp()
         params.height = if (expanded) BAR_HEIGHT.dp() else HEIGHT.dp()
         if (attached) windows.updateViewLayout(root, params)
     }
+
+    private fun hasThreeButtons() =
+        windows.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0
 
     /** A tap dictates. Holding picks the button up, to fit it to a phone or keyboard whose arrow sits elsewhere. */
     private inner class DragOrTap : View.OnTouchListener {

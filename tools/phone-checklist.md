@@ -10,6 +10,8 @@ version and keyboard next to anything that is off.
 - [ ] A phone with SwiftKey, or another keyboard
 - [ ] Three navigation buttons: the button sits just above the keyboard and covers no key
 - [ ] Landscape, a floating or one-handed keyboard, and a tablet or foldable if there is one
+- [ ] Android 15 or later: the button slides in and out as one with the keyboard, also when reopened at once, after turning
+      the phone, after a dictation, and after a password field. On older versions it comes and goes just after it
 
 On each: the button is in a good place, can be held and dragged, opens the bar, and goes away with the keyboard.
 
