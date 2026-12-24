@@ -40,23 +40,65 @@ class DictationService : AccessibilityService() {
         val terms = settings.dictionary
         val audio = ByteArrayOutputStream()
         var loudest = 0f
+
+        // Lists and paragraphs, where there is a key and the field has room for them.
+        val cleaner = if (settings.groqKey.isNotEmpty() && isMultiLine(target.inputType)) Cleaner(http, settings.groqKey) else null
+        val ahead = cleaner?.let { FormatAhead(scope, allowance) { text -> it.clean(text, terms) } }
+        private var heard = ""
+        private var quietChunks = 0
+        private var pause: Job? = null
+
         val live = LiveTranscriber(http, settings.elevenLabsKey, language, terms, target.around?.first.orEmpty()) { partial ->
-            scope.launch { if (take === this@Take && state == State.Listening) bar.text(partial) }
+            scope.launch {
+                if (take === this@Take && state == State.Listening) {
+                    bar.text(partial)
+                    heard(partial)
+                }
+            }
         }
         val recorder = Recorder { pcm, level ->
             synchronized(audio) { audio.write(pcm) }
             live.send(pcm, level)
             scope.launch {
                 loudest = maxOf(loudest, level)
+                quietChunks = if (level < loudest * 0.15f) quietChunks + 1 else 0
                 if (take === this@Take && state == State.Listening) {
                     bar.level(level)
                     if (audio.size() >= MAX_SECONDS * BYTES_PER_SECOND) finish()
                 }
             }
         }
+
+        private fun heard(partial: String) {
+            if (ahead == null || partial == heard) return
+            heard = partial
+            pause?.cancel()
+            pause = scope.launch {
+                // Half a second without a new word or a sound.
+                delay(300)
+                while (quietChunks < 5) delay(50)
+                formatAhead()
+            }
+        }
+
+        /** Also called on the tap that ends the take: often every word has been heard by then. */
+        fun formatAhead() {
+            pause?.cancel()
+            val text = tidy(heard)
+            if (cleaner?.worthwhile(text) == true) ahead?.begin(text)
+        }
+
+        fun tidy(text: String) = if (settings.dropHesitations && language == "en") Tidy.dropHesitations(text) else text
+
+        fun close() {
+            pause?.cancel()
+            ahead?.cancel()
+            live.close()
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val allowance = Allowance(SystemClock::elapsedRealtime)
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -173,6 +215,7 @@ class DictationService : AccessibilityService() {
         state = State.Finishing
         bar.working()
         val stopped = SystemClock.elapsedRealtime()
+        current.formatAhead()
         work = scope.launch {
             withContext(Dispatchers.IO) { current.recorder.stop() }
             MicService.stop(this@DictationService)
@@ -227,10 +270,11 @@ class DictationService : AccessibilityService() {
     }
 
     private suspend fun deliver(current: Take, transcript: String) {
-        var text = transcript
-        if (settings.dropHesitations && current.language == "en") text = Tidy.dropHesitations(text)
-        if (settings.groqKey.isNotEmpty() && isMultiLine(current.target.inputType)) {
-            text = Cleaner(http, settings.groqKey).clean(text, current.terms)
+        var text = current.tidy(transcript)
+        if (current.cleaner?.worthwhile(text) == true) {
+            val ready = current.ahead?.result(text)
+            Log.i(TAG, if (ready != null) "Formatted ahead" else "Formatting now")
+            text = ready ?: current.cleaner.clean(text, current.terms) ?: text
         }
         val message = if (text.isEmpty()) "Didn't hear anything" else insert(current.target, text)
         end()
@@ -279,7 +323,7 @@ class DictationService : AccessibilityService() {
     private fun cancelTake() {
         work?.cancel()
         take?.let { old ->
-            old.live.close()
+            old.close()
             scope.launch(Dispatchers.IO) { old.recorder.stop() }
         }
         end()
@@ -287,6 +331,7 @@ class DictationService : AccessibilityService() {
 
     private fun end() {
         MicService.stop(this)
+        take?.close()
         take = null
         state = State.Idle
         bar.idle()

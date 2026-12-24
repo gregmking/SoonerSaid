@@ -29,19 +29,20 @@ class Cleaner(private val http: OkHttpClient, private val apiKey: String) {
         })
     }
 
-    /** The tidied text, or [text] itself when the model is slow, fails or changes a word. */
-    suspend fun clean(text: String, terms: List<String>): String {
-        // Speech recognition already punctuates; a sentence or two has no layout to add, unless it's a list.
-        if (Faithful.tokens(text).size < MIN_WORDS && !looksLikeList(text)) return text
+    /** Speech recognition already punctuates; a sentence or two has no layout to add, unless it's a list. */
+    fun worthwhile(text: String) = Faithful.tokens(text).size >= MIN_WORDS || looksLikeList(text)
+
+    /** The tidied text, or [text] itself when the model changes a word. Null when it is slow or fails. */
+    suspend fun clean(text: String, terms: List<String>): String? {
         val started = SystemClock.elapsedRealtime()
         val cleaned = try {
             withContext(Dispatchers.IO) { ask(text, terms) }
         } catch (e: IOException) {
             Log.w(TAG, "Cleanup skipped: ${e.message}")
-            return text
+            return null
         } catch (e: JSONException) {
             Log.w(TAG, "Cleanup skipped: unreadable reply")
-            return text
+            return null
         }
         if (!Faithful.saysTheSame(text, cleaned, terms)) {
             Log.i(TAG, "Cleanup refused: it changed the words")
