@@ -28,9 +28,10 @@ def message(case):
     return "\n".join(f"<{tag}>{text}</{tag}>" for tag, text in parts if text.strip()) + "\n\nWrite down the transcript: their own words, cleaned up."
 
 
-def ask(case, model, effort):
+def ask(case, model):
     body = {
-        "model": model, "reasoning_effort": effort, "temperature": 0,
+        "model": model, "temperature": 0,
+        "reasoning_effort": "low" if model.endswith("20b") else "medium", "max_completion_tokens": 2048 + len(case["transcript"]),
         "messages": [{"role": "system", "content": PROMPT}, {"role": "user", "content": message(case)}],
     }
     request = urllib.request.Request(
@@ -185,7 +186,6 @@ def main():
     options = argparse.ArgumentParser()
     options.add_argument("--model", default="openai/gpt-oss-120b")
     options.add_argument("--backup", default="openai/gpt-oss-20b", help="asked when the app would want a second opinion")
-    options.add_argument("--effort", default="medium", help="how much the model thinks first; the app has it in Cleaner.kt")
     options.add_argument("--check", action="store_true", help="only look whether the cases make sense")
     options.add_argument("--pause", type=float, default=6.2, help="seconds from one request to the next")
     options.add_argument("names", nargs="*")
@@ -197,9 +197,9 @@ def main():
     for case in cases:
         started = time.time()
         try:
-            text, usage, took = ask(case, options.model, options.effort)
+            text, usage, took = ask(case, options.model)
             verdict = check(case["transcript"], text, terms(case))
-            if verdict == DOUBTFUL and agree(text, ask(case, options.backup, options.effort)[0]):
+            if verdict == DOUBTFUL and agree(text, ask(case, options.backup)[0]):
                 verdict = "agreed"
         except urllib.error.HTTPError as e:
             print(f"FAILED  {case['name']}: HTTP {e.code} {e.read()[:200]}")

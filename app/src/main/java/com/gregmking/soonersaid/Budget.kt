@@ -36,8 +36,8 @@ class Budget(private val now: () -> Long) {
     fun allowsGuess(text: String): Boolean {
         // Tokens come back evenly over a minute.
         val tokensLeft = minOf(tokens.of, tokens.left + (now() - at) * tokens.of / 60_000)
-        // The instructions, then the text once in and once out, at about four characters a token.
-        val cost = 1_000 + text.length / 2
+        // The instructions and some thinking, then the text once in and once out, at about four characters a token.
+        val cost = 2_000 + text.length / 2
         return open && requests.left * 2 >= requests.of && tokensLeft >= 2 * cost
     }
 }

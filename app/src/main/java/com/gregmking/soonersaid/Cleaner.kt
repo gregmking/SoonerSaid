@@ -90,7 +90,9 @@ class Cleaner(
     private suspend fun ask(apiKey: String, model: String, budget: Budget, transcript: String, terms: List<String>, place: Place): String {
         val body = JSONObject()
             .put("model", model)
-            .put("reasoning_effort", "medium")
+            .put("reasoning_effort", if (model == MODELS.first()) "medium" else "low") // the second gets lost in thought
+            // Room for the text and the thinking. By default a long dictation would be cut off.
+            .put("max_completion_tokens", 2_048 + transcript.length)
             .put("include_reasoning", false)
             .put("temperature", 0)
             .put(
