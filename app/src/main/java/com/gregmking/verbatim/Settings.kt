@@ -1,0 +1,45 @@
+package com.gregmking.verbatim
+
+import android.content.Context
+import androidx.core.content.edit
+import java.util.Locale
+
+/** Kept in the app's private storage and left out of backups (allowBackup is off), since it holds the API keys. */
+class Settings(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    var elevenLabsKey: String
+        get() = prefs.getString("elevenlabs_key", null).orEmpty()
+        set(value) = prefs.edit { putString("elevenlabs_key", value.trim()) }
+
+    var groqKey: String
+        get() = prefs.getString("groq_key", null).orEmpty()
+        set(value) = prefs.edit { putString("groq_key", value.trim()) }
+
+    /** Two-letter code, or empty to detect it. */
+    var language: String
+        get() = prefs.getString("language", null) ?: Locale.getDefault().language
+        set(value) = prefs.edit { putString("language", value.trim().lowercase()) }
+
+    var dropHesitations: Boolean
+        get() = prefs.getBoolean("drop_hesitations", true)
+        set(value) = prefs.edit { putBoolean("drop_hesitations", value) }
+
+    /** One word or name per line. */
+    var dictionaryText: String
+        get() = prefs.getString("dictionary", null).orEmpty()
+        set(value) = prefs.edit { putString("dictionary", value) }
+
+    /** Within the live service's limits: 100 terms and 1,000 characters in all. */
+    val dictionary: List<String>
+        get() {
+            var room = 1000
+            return dictionaryText.lines().map(String::trim).filter { it.length in 1..50 }.distinct().take(100)
+                .takeWhile { room -= it.length; room >= 0 }
+        }
+
+    /** Where the button was dragged to, in dp from its usual place. */
+    var buttonOffset: Pair<Int, Int>
+        get() = prefs.getInt("button_x", 0) to prefs.getInt("button_y", 0)
+        set(value) = prefs.edit { putInt("button_x", value.first); putInt("button_y", value.second) }
+}

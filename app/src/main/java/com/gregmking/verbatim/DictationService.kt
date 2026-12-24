@@ -1,0 +1,316 @@
+package com.gregmking.verbatim
+
+import android.Manifest
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.InputMethod
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Rect
+import android.text.InputType
+import android.util.Log
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
+import android.view.inputmethod.EditorInfo
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+
+/** Puts the button on whichever keyboard is open, and types the finished text through its own input connection. */
+class DictationService : AccessibilityService() {
+    private enum class State { Idle, Starting, Listening, Finishing, Failed }
+
+    /** The field a take was started in, and the text around its cursor (null where the app doesn't tell). */
+    private class Target(val generation: Int, val packageName: String?, val fieldId: Int, val inputType: Int, val around: Pair<String, String>?)
+
+    private inner class Take(val target: Target) {
+        val language = settings.language
+        val terms = settings.dictionary
+        val audio = ByteArrayOutputStream()
+        var loudest = 0f
+        val live = LiveTranscriber(http, settings.elevenLabsKey, language, terms, target.around?.first.orEmpty()) { partial ->
+            scope.launch { if (take === this@Take && state == State.Listening) bar.text(partial) }
+        }
+        val recorder = Recorder { pcm, level ->
+            synchronized(audio) { audio.write(pcm) }
+            live.send(pcm, level)
+            scope.launch {
+                loudest = maxOf(loudest, level)
+                if (take === this@Take && state == State.Listening) {
+                    bar.level(level)
+                    if (audio.size() >= MAX_SECONDS * BYTES_PER_SECOND) finish()
+                }
+            }
+        }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .build()
+    private lateinit var settings: Settings
+    private lateinit var bar: KeyboardBar
+
+    private var state = State.Idle
+    private var take: Take? = null
+    private var work: Job? = null
+    private var recheck: Job? = null
+    private var generation = 0
+    private var field: EditorInfo? = null
+
+    override fun onServiceConnected() {
+        settings = Settings(this)
+        bar = KeyboardBar(this, settings).apply {
+            onMain = ::pressed
+            onCancel = ::cancelTake
+            idle()
+        }
+        updateBar()
+    }
+
+    override fun onCreateInputMethod(): InputMethod = object : InputMethod(this) {
+        override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
+            super.onStartInput(attribute, restarting)
+            if (!restarting) generation++
+            field = attribute
+            if (::bar.isInitialized) updateBar()
+        }
+
+        override fun onFinishInput() {
+            super.onFinishInput()
+            field = null
+        }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        updateBar()
+        // The keyboard may still be sliding: look again once it has settled.
+        recheck?.cancel()
+        recheck = scope.launch {
+            delay(200)
+            updateBar()
+        }
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (::bar.isInitialized) {
+            cancelTake()
+            bar.hide()
+        }
+        scope.cancel()
+        return super.onUnbind(intent)
+    }
+
+    private fun updateBar() {
+        val bounds = Rect()
+        windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.getBoundsInScreen(bounds)
+        when {
+            // A keyboard that closes in the middle of a take leaves the bar where it was.
+            bounds.isEmpty -> if (state == State.Idle) bar.hide()
+            state == State.Idle && isPassword(field?.inputType ?: 0) -> bar.hide()
+            else -> bar.show(bounds)
+        }
+    }
+
+    private fun pressed() {
+        when (state) {
+            State.Idle -> start()
+            State.Listening -> finish()
+            State.Failed -> retry()
+            State.Starting, State.Finishing -> Unit
+        }
+    }
+
+    private fun start() {
+        if (settings.elevenLabsKey.isEmpty() || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
+        work?.cancel()
+        state = State.Starting
+        bar.starting()
+        work = scope.launch {
+            val started = generation
+            val info = field
+            val target = Target(started, info?.packageName, info?.fieldId ?: 0, info?.inputType ?: 0, around())
+            if (settings.groqKey.isNotEmpty()) Cleaner(http, settings.groqKey).warmUp()
+            MicService.start(this@DictationService) { ok ->
+                if (state != State.Starting) return@start
+                val new = Take(target)
+                if (!ok || !new.recorder.start()) {
+                    end()
+                    note("Can't use the microphone")
+                    return@start
+                }
+                take = new
+                state = State.Listening
+                new.live.open()
+                // Only now is anything being recorded.
+                bar.text("Listening…")
+                bar.haptic()
+            }
+        }
+    }
+
+    private fun finish() {
+        val current = take ?: return
+        state = State.Finishing
+        bar.working()
+        work = scope.launch {
+            withContext(Dispatchers.IO) { current.recorder.stop() }
+            MicService.stop(this@DictationService)
+            if (current.loudest == 0f) {
+                end()
+                note("The microphone is blocked")
+                return@launch
+            }
+            val text = try {
+                current.live.finish()
+            } catch (e: TimeoutCancellationException) {
+                Log.w(TAG, "Live transcription timed out")
+                null
+            } catch (e: IOException) {
+                Log.w(TAG, "Live transcription failed: ${e.message}")
+                null
+            }
+            current.live.close()
+            if (text != null) deliver(current, text) else transcribeAgain(current)
+        }
+    }
+
+    private fun retry() {
+        val current = take ?: return
+        state = State.Finishing
+        bar.text("Trying again…")
+        bar.working()
+        work = scope.launch { transcribeAgain(current) }
+    }
+
+    private suspend fun transcribeAgain(current: Take) {
+        try {
+            val pcm = synchronized(current.audio) { current.audio.toByteArray() }
+            deliver(current, transcribeRecording(http, settings.elevenLabsKey, current.language, current.terms, pcm))
+        } catch (e: IOException) {
+            Log.w(TAG, "Transcription failed: ${e.message}")
+            // The recording is kept until it goes through or is dismissed.
+            state = State.Failed
+            bar.failed(
+                when ((e as? HttpError)?.code) {
+                    401, 403 -> "Check your ElevenLabs key"
+                    402, 429 -> "ElevenLabs limit reached"
+                    null -> "No connection"
+                    else -> "Couldn't transcribe"
+                },
+            )
+        }
+    }
+
+    private suspend fun deliver(current: Take, transcript: String) {
+        var text = transcript
+        if (settings.dropHesitations && current.language == "en") text = Tidy.dropHesitations(text)
+        if (settings.groqKey.isNotEmpty() && isMultiLine(current.target.inputType)) {
+            text = Cleaner(http, settings.groqKey).clean(text, current.terms)
+        }
+        val message = if (text.isEmpty()) "Didn't hear anything" else insert(current.target, text)
+        end()
+        if (message == null) bar.haptic() else note(message)
+    }
+
+    /** Types [text] at the cursor, or copies it if the field is gone. Returns what to tell the user, if anything. */
+    private suspend fun insert(target: Target, text: String): String? {
+        val before = around()
+        val info = field
+        // Apps restart input at odd times, so a new session is fine if it's the same field with the same text.
+        val sameField = info != null && !isPassword(info.inputType) && (generation == target.generation ||
+            (info.packageName == target.packageName && info.fieldId == target.fieldId && before == target.around))
+        val connection = inputMethod?.currentInputConnection
+        if (!sameField || connection == null) return copy(text)
+        connection.commitText(Tidy.fit(text, before?.first.orEmpty(), before?.second.orEmpty()), 1, null)
+        // Some fields, such as certain address bars, quietly ignore it.
+        if (before != null) {
+            repeat(4) {
+                delay(75)
+                if (around() != before) return null
+            }
+            return copy(text)
+        }
+        return null
+    }
+
+    private fun copy(text: String): String {
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Dictation", text))
+        return "Copied, ready to paste"
+    }
+
+    /** The text just before and after the cursor. This waits on the other app, so it stays off the main thread. */
+    private suspend fun around(): Pair<String, String>? {
+        if (isPassword(field?.inputType ?: 0)) return null
+        val connection = inputMethod?.currentInputConnection ?: return null
+        return withContext(Dispatchers.IO) {
+            val near = connection.getSurroundingText(60, 10, 0) ?: return@withContext null
+            val text = near.text.toString()
+            val start = minOf(near.selectionStart, near.selectionEnd)
+            val end = maxOf(near.selectionStart, near.selectionEnd)
+            if (start < 0 || end > text.length) null else text.substring(0, start) to text.substring(end)
+        }
+    }
+
+    private fun cancelTake() {
+        work?.cancel()
+        take?.let { old ->
+            old.live.close()
+            scope.launch(Dispatchers.IO) { old.recorder.stop() }
+        }
+        end()
+    }
+
+    private fun end() {
+        MicService.stop(this)
+        take = null
+        state = State.Idle
+        bar.idle()
+        updateBar()
+    }
+
+    private fun note(message: String) {
+        bar.note(message)
+        work = scope.launch {
+            delay(2500)
+            if (state == State.Idle) bar.idle()
+        }
+    }
+
+    private fun isPassword(type: Int): Boolean {
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        return when (type and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        }
+    }
+
+    private fun isMultiLine(type: Int) =
+        type and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0 || type and InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE != 0
+
+    private companion object {
+        const val TAG = "Verbatim"
+        const val MAX_SECONDS = 600
+    }
+}
