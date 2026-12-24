@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 /** A page of one color that scrolls when it has to, with [foot] at the bottom of the screen when it doesn't. */
 @Composable
@@ -215,23 +216,36 @@ fun Accounts(settings: Settings, next: () -> Unit) {
 @Composable
 fun Keys(settings: Settings, onReady: (Boolean) -> Unit = {}) = Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
     val links = LocalUriHandler.current
-    Entry(settings.elevenLabsKey, "ElevenLabs key", "Required. Turns your speech into text.", secret = true) {
+    Entry(settings.elevenLabsKey, "ElevenLabs key", "Required. Turns your speech into text.", KeyCheck.elevenLabs) {
         settings.elevenLabsKey = it
         onReady(it.isNotBlank())
     }
-    Entry(settings.groqKey, "Groq key", "Recommended. Fixes grammar and punctuation, and adds paragraphs and lists.", secret = true) {
+    Entry(settings.groqKey, "Groq key", "Recommended. Fixes grammar and punctuation, and adds paragraphs and lists.", KeyCheck.groq) {
         settings.groqKey = it
     }
     QuietLink("Get an ElevenLabs key") { links.openUri("https://elevenlabs.io/app/settings/api-keys") }
 }
 
 @Composable
-fun Entry(initial: String, label: String, help: String, secret: Boolean = false, lines: Int = 1, onChange: (String) -> Unit) {
+fun Entry(initial: String, label: String, help: String, check: KeyCheck? = null, lines: Int = 1, onChange: (String) -> Unit) {
     var value by remember { mutableStateOf(initial) }
     val p = palette
+    val secret = check != null
+    // A key is tried out once it stops changing.
+    var works by remember { mutableStateOf<Boolean?>(null) }
+    if (check != null) LaunchedEffect(value) {
+        works = null
+        delay(700)
+        if (value.isNotBlank()) works = check.works(value.trim())
+    }
+    val status = when (works) {
+        true -> "This key works."
+        false -> "${check?.service} doesn’t accept this key."
+        null -> help
+    }
     OutlinedTextField(
         value, { value = it; onChange(it) }, Modifier.fillMaxWidth(),
-        label = { Text(label) }, supportingText = { Text(help) }, singleLine = lines == 1, minLines = lines,
+        label = { Text(label) }, supportingText = { Text(status) }, isError = works == false, singleLine = lines == 1, minLines = lines,
         textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(14.dp),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = if (secret) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,

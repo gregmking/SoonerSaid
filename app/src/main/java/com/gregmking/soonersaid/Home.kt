@@ -21,8 +21,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -37,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -45,7 +54,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.Locale
 
 /** What stands between the user and dictating, if anything. */
 enum class Hitch(val title: String, val about: String, val fix: String, val goTo: Screen) {
@@ -88,7 +96,7 @@ fun Home(settings: Settings, hitch: Hitch?, go: (Screen) -> Unit) {
             },
         ) { go(Screen.Words) }
         LinkRow("Button", settings.buttonStyle.title) { go(Screen.Style) }
-        val language = settings.language.ifEmpty { null }?.let { Locale.forLanguageTag(it).displayLanguage } ?: "Any language"
+        val language = Languages.name(settings.language)
         LinkRow("Language and accounts", listOfNotNull(language, "ElevenLabs".takeIf { settings.elevenLabsKey.isNotEmpty() }, "Groq".takeIf { groq }).joinToString()) {
             go(Screen.Languages)
         }
@@ -142,9 +150,30 @@ fun WordsPage(settings: Settings, back: () -> Unit) = SettingsPage("Your words",
 
 @Composable
 fun LanguagesPage(settings: Settings, back: () -> Unit) = SettingsPage("Language and accounts", back) {
-    Entry(settings.language, "Language", "Two-letter code, such as en. Leave it empty to detect it.") { settings.language = it }
+    LanguagePicker(settings.language) { settings.language = it }
     Text("Your keys stay on this phone and are left out of backups.")
     Keys(settings)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LanguagePicker(initial: String, onChange: (String) -> Unit) {
+    val p = palette
+    val phone = LocalConfiguration.current.locales
+    val choices = remember(phone) { Languages.choices(List(phone.size()) { phone[it] }) }
+    var chosen by remember { mutableStateOf(initial) }
+    var open by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(open, { open = it }) {
+        OutlinedTextField(
+            Languages.name(chosen), {}, Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(), readOnly = true,
+            label = { Text("Language you speak") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) }, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = p.field, unfocusedContainerColor = p.field),
+        )
+        ExposedDropdownMenu(open, { open = false }) {
+            for (code in choices) DropdownMenuItem({ Text(Languages.name(code)) }, { chosen = code; open = false; onChange(code) })
+        }
+    }
 }
 
 private val ButtonStyle.title get() = when (this) {
