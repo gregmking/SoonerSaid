@@ -31,10 +31,12 @@ class KeyboardBarTest {
         { talk(); working(); pass(200) },
         { talk(); working(); pass(800) },
         { note("Copied, ready to paste") },
-        { failed("ElevenLabs limit reached. Saved.") },
+        { failed("Saved. ElevenLabs limit reached") },
         { offer(null, "Undo" to {}, "Exact words" to {}) },
         { offer("Cancelled", "Undo" to {}) },
         { remark("1 minute left") },
+        { offer("Groq stepped in", "Undo" to {}, "Exact words" to {}) },
+        { offer("Your saved dictation is ready", "Copy" to {}) },
     )
 
     private val scrap = Canvas(Bitmap.createBitmap((354 * density).toInt(), (48 * density).toInt(), Bitmap.Config.ARGB_8888))

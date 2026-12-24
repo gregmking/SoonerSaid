@@ -387,7 +387,7 @@ class DictationService : AccessibilityService() {
             state = State.Failed
             val saved = current.saved ?: withContext(Dispatchers.IO) { history.save(current.recording) }
             current.saved = saved
-            bar.failed(explain(e) + if (saved != null) ". Saved." else "")
+            bar.failed(if (saved != null) "Saved. ${explain(e)}" else explain(e))
             // Without room to save it, it stays until the user decides.
             if (saved != null) after(TIME_TO_CHOOSE) { release() }
         }
