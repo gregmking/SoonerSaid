@@ -9,7 +9,9 @@ also has to get past the same check as in the app (Sense.kt). It uses one reques
 ask the backup model as well, and the free plan allows 10 a minute and 100 a day for each model: name some cases to run fewer.
 
 A case has the answers that are right ("want"), or what has to be in them and what must not ("has" and "not") with an
-example of a good one. "takes_back" says that the speaker takes back so much that the app needs a second opinion.
+example of a good one. "wording" says that the example's words are the right ones, all of them and no others, however
+they are punctuated and laid out: most dictation is like that. "takes_back" says that the speaker takes back so much that
+the app needs a second opinion.
 --check asks no model: it only looks whether the cases and the check make sense themselves.
 """
 import argparse, json, os, pathlib, re, sys, time, unicodedata, urllib.error, urllib.request
@@ -23,12 +25,13 @@ PROMPT = (ROOT / "app/src/main/assets/cleanup.txt").read_text().strip()
 def message(case):
     """The same message Cleaner sends."""
     parts = [(tag, case.get(tag, "")) for tag in ("words", "field", "before", "after", "transcript")]
-    return "\n".join(f"<{tag}>{text}</{tag}>" for tag, text in parts if text.strip())
+    return "\n".join(f"<{tag}>{text}</{tag}>" for tag, text in parts if text.strip()) + "\n\nWrite down the transcript: their own words, cleaned up."
 
 
 def ask(case, model):
     body = {
-        "model": model, "reasoning_effort": "low", "temperature": 0,
+        "model": model, "temperature": 0,
+        "reasoning_effort": "low" if model.endswith("-20b") else "medium", "max_completion_tokens": 2048 + len(case["transcript"]),
         "messages": [{"role": "system", "content": PROMPT}, {"role": "user", "content": message(case)}],
     }
     request = urllib.request.Request(
@@ -38,12 +41,15 @@ def ask(case, model):
     started = time.time()
     with urllib.request.urlopen(request, timeout=30) as reply:
         answer = json.load(reply)
-    return answer["choices"][0]["message"]["content"].strip(), answer["usage"], time.time() - started
+    text = answer["choices"][0]["message"]["content"].translate({0x202F: " ", 0xA0: " ", 0x2011: "-"})
+    return text.strip(), answer["usage"], time.time() - started
 
 
 def passes(case, text):
     text = text.replace("’", "'")
     if "want" in case and text not in case["want"]:
+        return False
+    if case.get("wording") and words(text) != words(case["example"]):
         return False
     unwanted = [p for p in case.get("not", []) if (re.search(rf"\b{re.escape(p)}\b", text) if p.strip() else p in text)]
     return not unwanted and all(re.search(p, text) for p in case.get("has", []))
@@ -106,13 +112,21 @@ def in_order(a, b):
     return shared
 
 
-def longest_gap(a, b):
+def lost(a, b):
+    """Which of a's words aren't in b. What was said twice and is there once isn't lost."""
     halves = {x + y: x for x, y in zip(a, a[1:])}
     forms = {w: w if w in a else halves.get(w) or next((x for x in a if alike(w, x)), w) for w in set(b)}
-    gap = longest = 0
-    for there in in_order(a, [forms[w] for w in b]):
-        gap = 0 if there else gap + 1
-        longest = max(longest, gap)
+    written = [forms[w] for w in b]
+    pairs = set(zip(written, written[1:]))
+    again = [False] + [p in pairs for p in zip(a, a[1:])] + [False]
+    return [not there and not again[i] and not again[i + 1] for i, there in enumerate(in_order(a, written))]
+
+
+def longest_run(gone):
+    run = longest = 0
+    for g in gone:
+        run = run + 1 if g else 0
+        longest = max(longest, run)
     return longest
 
 
@@ -123,26 +137,26 @@ def check(said, cleaned, terms=()):
     heard = set(a) | {x + y for x, y in zip(a, a[1:])}
     known = heard | {w for term in terms for w in words(term)}
     added = sum(w not in known and not is_figure(w) and not any(alike(x, w) for x in heard) for w in b)
-    if added > max(1, len(b) // 5):
+    if added > max(1, len(b) // 10):
         return WRONG
-    left = set(b) | {x + y for x, y in zip(b, b[1:])}
-    kept = sum(w in left or any(alike(x, w) for x in left) for w in a)
+    gone = lost(a, b)
+    missing = sum(gone)
     figures = list((Counter(filter(is_figure, b)) - Counter(a)).elements())
     spelled = sum(map(len, figures)) + (sum(c in "$€£¥₹%°" for c in cleaned) if figures else 0)
-    if not kept and spelled < len(a):
+    if missing == len(a) and spelled < len(a):
         return WRONG
     digits = "".join(c for w in a if is_figure(w) for c in w if c.isdigit())
     same = all(d in digits or not d.strip("0") for d in ("".join(filter(str.isdigit, w)) for w in figures))
     changed = figures and any(is_figure(w) and w not in b for w in a) and not same
-    few = min(len(a), kept + spelled) * 10 < len(a) * 4
-    return DOUBTFUL if few or longest_gap(a, b) - spelled > 6 or changed else FINE
+    few = (missing - spelled) * 10 > len(a) * 6 or missing - spelled > 6 + len(a) // 12
+    return DOUBTFUL if few or longest_run(gone) - spelled > 6 or changed else FINE
 
 
 def agree(one, other):
     a, b = words(one), words(other)
     if sorted(filter(is_figure, a)) != sorted(filter(is_figure, b)):
         return False
-    return not a + b or longest_gap(a, b) <= 3 and longest_gap(b, a) <= 3 and 4 * sum(in_order(a, b)) >= len(a) + len(b)
+    return not a + b or longest_run(lost(a, b)) <= 3 and longest_run(lost(b, a)) <= 3 and 4 * sum(in_order(a, b)) >= len(a) + len(b)
 
 
 def terms(case):

@@ -18,6 +18,8 @@ On each: the button is in a good place, can be held and dragged, opens the bar, 
 ## Typing
 
 - [ ] WhatsApp, Gmail, Chrome's address bar, Google Docs, Slack: the text arrives once, in the right spot
+- [ ] A minute of rambling talk, with stumbles and a sentence said twice: those go, every other word stays, and **Exact
+      words** shows the same wording
 - [ ] In the middle of a sentence, and over selected text
 - [ ] **Undo** takes it back and restores what was selected. **Exact words** replaces it
 - [ ] After typing something else, **Undo** changes nothing and says so

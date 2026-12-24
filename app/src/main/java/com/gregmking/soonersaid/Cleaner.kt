@@ -90,7 +90,9 @@ class Cleaner(
     private suspend fun ask(apiKey: String, model: String, budget: Budget, transcript: String, terms: List<String>, place: Place): String {
         val body = JSONObject()
             .put("model", model)
-            .put("reasoning_effort", "low")
+            .put("reasoning_effort", if (model == MODELS.first()) "medium" else "low") // the second gets lost in thought
+            // Room for the text and the thinking. By default a long dictation would be cut off.
+            .put("max_completion_tokens", 2_048 + transcript.length)
             .put("include_reasoning", false)
             .put("temperature", 0)
             .put(
@@ -103,14 +105,14 @@ class Cleaner(
             .header("Authorization", "Bearer $apiKey")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
-        val limit = 2_000L + transcript.length
+        val limit = 3_000L + 2 * transcript.length
         val reply = http.newBuilder().callTimeout(limit, TimeUnit.MILLISECONDS).build().newCall(request).reply()
         budget.read(reply.headers)
         Requests.read(reply.headers, System.currentTimeMillis())?.let { onRequests(apiKey, model, it) }
         val choice = JSONObject(reply.body).getJSONArray("choices").getJSONObject(0)
         // Half an answer would lose the rest of what was said.
         if (choice.optString("finish_reason") == "length") throw Unusable("it was cut off")
-        return choice.getJSONObject("message").getString("content").trim(' ')
+        return plain(choice.getJSONObject("message").getString("content")).trim(' ')
     }
 
     private class Unusable(message: String) : IOException(message)
@@ -121,10 +123,13 @@ class Cleaner(
 
         fun prompt(context: Context) = context.assets.open("cleanup.txt").bufferedReader().use { it.readText().trim() }
 
-        /** tools/evaluate.py sends the same. */
+        /** These models like typesetters' spaces and hyphens, which look right but can't be searched for or dialed. */
+        private fun plain(text: String) = text.replace('\u202F', ' ').replace('\u00A0', ' ').replace('\u2011', '-')
+
+        /** What the model is asked, after the instructions. The reminder keeps it from answering. tools/evaluate.py sends the same. */
         fun message(transcript: String, terms: List<String>, place: Place) = listOf(
             "words" to terms.joinToString(", "), "field" to place.field, "before" to place.before, "after" to place.after,
             "transcript" to transcript,
-        ).filter { it.second.isNotBlank() }.joinToString("\n") { (tag, text) -> "<$tag>$text</$tag>" }
+        ).filter { it.second.isNotBlank() }.joinToString("\n", postfix = "\n\nWrite down the transcript: their own words, cleaned up.") { (tag, text) -> "<$tag>$text</$tag>" }
     }
 }
