@@ -48,7 +48,7 @@ class CleanerTest {
         answer("buy milk")
         assertEquals("buy milk", clean("Buy milk.", Place("We should ", " today", "com.app, one line", true)))
         val messages = sent().getJSONArray("messages")
-        assertTrue(messages.getJSONObject(0).getString("content").startsWith("You turn dictation into text"))
+        assertTrue(messages.getJSONObject(0).getString("content").startsWith("You turn dictation into written text"))
         assertEquals(
             "<words>Siobhan</words>\n<field>com.app, one line</field>\n<before>We should </before>\n<after> today</after>\n<transcript>Buy milk.</transcript>",
             messages.getJSONObject(1).getString("content"),
