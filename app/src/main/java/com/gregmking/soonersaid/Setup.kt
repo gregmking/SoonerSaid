@@ -86,7 +86,7 @@ fun Welcome(next: () -> Unit) {
             ) {
                 Title("Sooner Said", size = 72)
                 Text(
-                    "Talk, and it types exactly what you said. It works with the keyboard you already use.",
+                    "Talk, and it types what you said, cleaned up. It works with the keyboard you already use.",
                     fontSize = 20.sp, lineHeight = 28.sp,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -143,7 +143,7 @@ fun AddButton(settingUp: Boolean, look: ButtonLook, blocked: () -> Unit, skip: (
                     Point("It can", "show its button, read the text next to the cursor and type what you say.")
                     Point(
                         "While you dictate,",
-                        "your voice and up to 50 characters before the cursor go to ElevenLabs. With a Groq key, longer transcripts go to Groq.",
+                        "your voice goes to ElevenLabs and what you said to Groq, with a little of the text around the cursor.",
                     )
                     Point("Password fields", "are never read.")
                 }
@@ -219,7 +219,7 @@ fun Keys(settings: Settings, onReady: (Boolean) -> Unit = {}) = Column(verticalA
         settings.elevenLabsKey = it
         onReady(it.isNotBlank())
     }
-    Entry(settings.groqKey, "Groq key", "Optional. Adds paragraphs and lists to longer dictation, and never changes your words.", secret = true) {
+    Entry(settings.groqKey, "Groq key", "Recommended. Fixes grammar and punctuation, and adds paragraphs and lists.", secret = true) {
         settings.groqKey = it
     }
     QuietLink("Get an ElevenLabs key") { links.openUri("https://elevenlabs.io/app/settings/api-keys") }

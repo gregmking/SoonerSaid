@@ -3,8 +3,6 @@ package com.gregmking.soonersaid
 import android.util.Base64
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -42,6 +40,7 @@ class LiveTranscriber(
             .addQueryParameter("model_id", "scribe_v3_live")
             .addQueryParameter("audio_format", "pcm_$SAMPLE_RATE")
             .addQueryParameter("commit_strategy", "manual")
+            .addQueryParameter("no_verbatim", "true") // leaves out "um" and the like, in any language
             .apply {
                 if (language.isNotEmpty()) addQueryParameter("language_code", language)
                 terms.forEach { addQueryParameter("keyterms", it) }
@@ -137,11 +136,12 @@ class LiveTranscriber(
 /** The second chance: the whole recording in one request, for when the live connection dropped. */
 suspend fun transcribeRecording(
     http: OkHttpClient, apiKey: String, language: String, terms: List<String>, pcm: ByteArray,
-): String = withContext(Dispatchers.IO) {
+): String {
     val body = MultipartBody.Builder().setType(MultipartBody.FORM)
         .addFormDataPart("model_id", "scribe_v3")
         .addFormDataPart("file_format", "pcm_s16le_16")
         .addFormDataPart("tag_audio_events", "false")
+        .addFormDataPart("no_verbatim", "true")
         .apply {
             if (language.isNotEmpty()) addFormDataPart("language_code", language)
             terms.forEach { addFormDataPart("keyterms", it) }
@@ -150,15 +150,10 @@ suspend fun transcribeRecording(
         .build()
     val request = Request.Builder().url("https://api.elevenlabs.io/v1/speech-to-text")
         .header("xi-api-key", apiKey).post(body).build()
-    http.newCall(request).execute().use { response ->
-        val text = response.body.string()
-        if (!response.isSuccessful) throw HttpError(response.code)
-        try {
-            JSONObject(text).getString("text").trim()
-        } catch (e: JSONException) {
-            throw IOException(e)
-        }
+    val reply = http.newCall(request).reply()
+    return try {
+        JSONObject(reply.body).getString("text").trim()
+    } catch (e: JSONException) {
+        throw IOException(e)
     }
 }
-
-class HttpError(val code: Int) : IOException("HTTP $code")

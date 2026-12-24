@@ -77,17 +77,7 @@ fun Home(settings: Settings, hitch: Hitch?, go: (Screen) -> Unit) {
             else BigButton(hitch.fix) { go(hitch.goTo) }
         }
         Meter(settings.secondsThisMonth, calm = hitch != null)
-        var hesitations by remember { mutableStateOf(settings.dropHesitations) }
-        SwitchRow("Leave out “um” and “uh”", "In English. Every other word stays.", hesitations) {
-            hesitations = it
-            settings.dropHesitations = it
-        }
         val groq = settings.groqKey.isNotEmpty()
-        var layout by remember { mutableStateOf(settings.layout) }
-        SwitchRow("Paragraphs and lists", if (groq) "For longer dictation" else "Needs a Groq key", layout && groq, groq) {
-            layout = it
-            settings.layout = it
-        }
         val words = settings.dictionary
         LinkRow(
             "Your words",

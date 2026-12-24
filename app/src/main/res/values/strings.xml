@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Sooner Said</string>
-    <string name="accessibility_description">Shows its button on your keyboard and types what you say into the field you are using. It reads only the text next to the cursor, to get spacing and capitals right.</string>
+    <string name="accessibility_description">Shows its button on your keyboard and types what you say into the field you are using. It reads only the text next to the cursor, to fit in what you say.</string>
     <string name="mic_channel">Dictation</string>
     <string name="mic_notification">Listening</string>
     <string name="dictate">Dictate</string>
