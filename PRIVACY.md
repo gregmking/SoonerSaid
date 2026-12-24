@@ -25,6 +25,8 @@ Everything below goes over an encrypted connection, using your own keys and unde
   the kind of field and its label, and your list of names and terms. Parts of a transcript may be sent while you are still
   talking.
 
+When the page with your keys is open, each key is also sent to its own service to check that it works.
+
 Like any online service, both see your phone's IP address. How long they keep what you send, and what they use it for, is
 up to their terms and your account settings with them.
 

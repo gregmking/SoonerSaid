@@ -9,7 +9,7 @@ import okhttp3.Callback
 import okhttp3.Headers
 import okhttp3.Response
 
-class HttpError(val code: Int, val headers: Headers) : IOException("HTTP $code")
+class HttpError(val code: Int, val headers: Headers, val body: String = "") : IOException("HTTP $code")
 
 class Reply(val body: String, val headers: Headers)
 
@@ -25,7 +25,7 @@ suspend fun Call.reply(): Reply = suspendCancellableCoroutine { waiting ->
             val result = runCatching {
                 response.use {
                     val body = it.body.string()
-                    if (!it.isSuccessful) throw HttpError(it.code, it.headers)
+                    if (!it.isSuccessful) throw HttpError(it.code, it.headers, body)
                     Reply(body, it.headers)
                 }
             }
