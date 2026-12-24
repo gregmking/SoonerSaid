@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi

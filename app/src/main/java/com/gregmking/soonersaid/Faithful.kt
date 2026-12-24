@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 /**
  * Decides whether a cleaned-up transcript still says exactly what was spoken. The cleanup model may only change

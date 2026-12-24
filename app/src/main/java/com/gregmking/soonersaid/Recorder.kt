@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import android.annotation.SuppressLint
 import android.media.AudioFormat

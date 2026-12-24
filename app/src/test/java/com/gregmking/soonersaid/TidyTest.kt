@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

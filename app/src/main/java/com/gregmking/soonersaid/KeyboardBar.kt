@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
@@ -81,7 +81,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         gravity = Gravity.TOP or Gravity.LEFT
         fitInsetsTypes = 0
         layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        title = "Verbatim"
+        title = "Sooner Said"
     }
 
     private var attached = false

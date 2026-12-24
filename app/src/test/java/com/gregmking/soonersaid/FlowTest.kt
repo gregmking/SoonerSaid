@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -29,13 +29,13 @@ class FlowTest {
     @Test fun setupLeadsThroughWhatIsMissing() {
         settings.setUp = false
         settings.elevenLabsKey = ""
-        compose.setContent { VerbatimTheme { App() } }
+        compose.setContent { SoonerSaidTheme { App() } }
         compose.onNodeWithText("Set up").performClick()
         compose.onNodeWithText("Allow the microphone").assertIsDisplayed()
     }
 
     @Test fun phonesAlreadyInUseSkipSetup() {
-        compose.setContent { VerbatimTheme { App() } }
+        compose.setContent { SoonerSaidTheme { App() } }
         compose.onNodeWithText("Turn it on").performClick()
         compose.onNodeWithText("Android blocked it").performClick()
         compose.onNodeWithText("If Android blocked it").assertIsDisplayed()
@@ -45,7 +45,7 @@ class FlowTest {
     }
 
     @Test fun choosingAStyleIsKept() {
-        compose.setContent { VerbatimTheme { StylePage(settings) {} } }
+        compose.setContent { SoonerSaidTheme { StylePage(settings) {} } }
         compose.onNodeWithText("Quiet").performScrollTo().performClick()
         assertEquals(ButtonStyle.Quiet, settings.buttonStyle)
         compose.onNodeWithText("Automatic").performScrollTo().assertIsDisplayed()

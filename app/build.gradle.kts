@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -6,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "com.gregmking.verbatim"
+    namespace = "com.gregmking.soonersaid"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -14,17 +15,34 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.gregmking.verbatim"
+        applicationId = "com.gregmking.soonersaid"
         // 33 is the first version that lets an accessibility service type through an input connection.
         minSdk = 33
         targetSdk = 37
-        versionName = "0.2.0"
-        versionCode = 200
+        // Bump versionName for each release; versionCode follows it (1.2.3 -> 10203), so updates install over it.
+        versionName = "1.0.0"
+        versionCode = versionName!!.split(".").map(String::toInt).let { (a, b, c) -> a * 10000 + b * 100 + c }
+    }
+
+    // The release key and its password live outside the repo: keystore.properties (git-ignored) names them.
+    val signingProps = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { file ->
+        Properties().apply { file.inputStream().use(::load) }
+    }
+    signingConfigs {
+        if (signingProps != null) create("release") {
+            storeFile = file(signingProps.getProperty("storeFile"))
+            storePassword = signingProps.getProperty("storePassword")
+            keyAlias = signingProps.getProperty("keyAlias")
+            keyPassword = signingProps.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+        }
+        release {
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

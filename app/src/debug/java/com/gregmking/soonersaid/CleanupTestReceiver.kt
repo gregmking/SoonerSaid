@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -11,7 +11,7 @@ import okhttp3.OkHttpClient
 
 /**
  * Debug builds only: runs sample phrases through the cleanup model with the key saved in the app, and logs the answers.
- * adb shell am broadcast -n com.gregmking.verbatim.debug/com.gregmking.verbatim.CleanupTestReceiver --es text BASE64
+ * adb shell am broadcast -n com.gregmking.soonersaid.debug/com.gregmking.soonersaid.CleanupTestReceiver --es text BASE64
  * where BASE64 is the phrases, one per line.
  */
 class CleanupTestReceiver : BroadcastReceiver() {
@@ -26,9 +26,9 @@ class CleanupTestReceiver : BroadcastReceiver() {
                 val result = runCatching { cleaner.ask(phrase, emptyList(), model) }
                 val took = SystemClock.elapsedRealtime() - started
                 val verdict = result.getOrNull()?.let { if (Faithful.saysTheSame(phrase, it)) "kept" else "REFUSED" } ?: "FAILED"
-                Log.i("VerbatimTest", "$verdict in $took ms\n${result.getOrElse { it.toString() }}")
+                Log.i("SoonerSaidTest", "$verdict in $took ms\n${result.getOrElse { it.toString() }}")
             }
-            Log.i("VerbatimTest", "END")
+            Log.i("SoonerSaidTest", "END")
             pending.finish()
         }
     }

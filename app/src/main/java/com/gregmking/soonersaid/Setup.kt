@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import android.Manifest
 import android.content.Intent
@@ -84,7 +84,7 @@ fun Welcome(next: () -> Unit) {
                 Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(24.dp),
                 Arrangement.spacedBy(18.dp),
             ) {
-                Title("Verbatim", size = 72)
+                Title("Sooner Said", size = 72)
                 Text(
                     "Talk, and it types exactly what you said. It works with the keyboard you already use.",
                     fontSize = 20.sp, lineHeight = 28.sp,
@@ -120,7 +120,7 @@ fun AllowMicrophone(allowed: Boolean, next: () -> Unit) {
         }
         Title("Allow the microphone")
         Spacer(Modifier.height(16.dp))
-        Text("Verbatim records only between the two quote marks: from when you tap the first until you tap the second.")
+        Text("Sooner Said records only between the two quote marks: from when you tap the first until you tap the second.")
     }
 }
 
@@ -138,7 +138,7 @@ fun AddButton(settingUp: Boolean, look: ButtonLook, blocked: () -> Unit, skip: (
             }
             Column(Modifier.padding(24.dp), Arrangement.spacedBy(12.dp)) {
                 Title("Add the button to your keyboard", size = 34)
-                Text("Android calls this an accessibility service. Find Verbatim in the list and switch it on.")
+                Text("Android calls this an accessibility service. Find Sooner Said in the list and switch it on.")
                 Column {
                     Point("It can", "show its button, read the text next to the cursor and type what you say.")
                     Point(
@@ -185,7 +185,7 @@ fun Blocked(settingUp: Boolean, back: () -> Unit) {
         Text("Android restricts this setting for apps that didn’t come from an app store. You can allow it once.")
         Spacer(Modifier.height(28.dp))
         listOf(
-            "Open Verbatim’s App info page.", "Tap ⋮ at the top right.", "Choose “Allow restricted settings”.",
+            "Open Sooner Said’s App info page.", "Tap ⋮ at the top right.", "Choose “Allow restricted settings”.",
             "Come back and switch the button on.",
         ).forEachIndexed { index, step ->
             HorizontalDivider(thickness = 1.5.dp, color = Color(0xFFF2A3BF))
@@ -206,7 +206,7 @@ fun Accounts(settings: Settings, next: () -> Unit) {
         Spacer(Modifier.height(36.dp))
         Title("Connect your accounts")
         Spacer(Modifier.height(14.dp))
-        Text("Verbatim uses your own keys. They stay on this phone and are left out of backups.")
+        Text("Sooner Said uses your own keys. They stay on this phone and are left out of backups.")
         Spacer(Modifier.height(24.dp))
         Keys(settings) { ready = it }
     }

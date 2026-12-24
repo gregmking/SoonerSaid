@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
@@ -375,7 +375,7 @@ class DictationService : AccessibilityService() {
         type and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0 || type and InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE != 0
 
     private companion object {
-        const val TAG = "Verbatim"
+        const val TAG = "SoonerSaid"
         const val MAX_SECONDS = 600
     }
 }

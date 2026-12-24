@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import android.os.SystemClock
 import android.util.Log
@@ -84,7 +84,7 @@ class Cleaner(private val http: OkHttpClient, private val apiKey: String) {
 
     companion object {
         const val MODEL = "openai/gpt-oss-120b"
-        private const val TAG = "Verbatim"
+        private const val TAG = "SoonerSaid"
         private const val BASE = "https://api.groq.com/openai/v1"
         private const val MIN_WORDS = 20
         private val PROMPT = """

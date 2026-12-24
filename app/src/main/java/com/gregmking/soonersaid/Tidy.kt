@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 /** The small, predictable fixes that need no model. */
 object Tidy {

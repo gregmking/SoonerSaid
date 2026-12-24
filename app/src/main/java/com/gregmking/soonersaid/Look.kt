@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import android.app.Activity
 import androidx.annotation.DrawableRes
@@ -93,7 +93,7 @@ private val LocalPalette = staticCompositionLocalOf { Day }
 val palette: Palette @Composable get() = LocalPalette.current
 
 @Composable
-fun VerbatimTheme(content: @Composable () -> Unit) {
+fun SoonerSaidTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val p = if (dark) Night else Day
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(

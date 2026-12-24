@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,8 +50,8 @@ import java.util.Locale
 /** What stands between the user and dictating, if anything. */
 enum class Hitch(val title: String, val about: String, val fix: String, val goTo: Screen) {
     Button("Off", "The keyboard button is turned off in Android’s settings. Turn it back on to dictate.", "Turn it on", Screen.Button),
-    Microphone("Off", "Verbatim isn’t allowed to use the microphone.", "Allow it", Screen.Microphone),
-    Key("No key", "Verbatim needs an ElevenLabs key to turn your speech into text.", "Add a key", Screen.Languages),
+    Microphone("Off", "Sooner Said isn’t allowed to use the microphone.", "Allow it", Screen.Microphone),
+    Key("No key", "Sooner Said needs an ElevenLabs key to turn your speech into text.", "Add a key", Screen.Languages),
 }
 
 @Composable

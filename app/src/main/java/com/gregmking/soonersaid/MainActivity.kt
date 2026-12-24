@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import android.Manifest
 import android.content.ComponentName
@@ -24,7 +24,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
-        setContent { VerbatimTheme { App() } }
+        setContent { SoonerSaidTheme { App() } }
     }
 }
 

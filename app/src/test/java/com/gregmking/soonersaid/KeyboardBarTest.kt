@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import android.graphics.Bitmap
 import android.graphics.Canvas

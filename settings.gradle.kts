@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Verbatim"
+rootProject.name = "SoonerSaid"
 include(":app")

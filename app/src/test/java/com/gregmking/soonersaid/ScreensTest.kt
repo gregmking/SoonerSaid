@@ -1,4 +1,4 @@
-package com.gregmking.verbatim
+package com.gregmking.soonersaid
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -36,7 +36,7 @@ class ScreensTest {
     }
 
     private fun draw(name: String, content: @Composable () -> Unit) {
-        compose.setContent { VerbatimTheme(content) }
+        compose.setContent { SoonerSaidTheme(content) }
         val picture = compose.onRoot().captureToImage().asAndroidBitmap()
         File("build/screens").apply { mkdirs() }.resolve("$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
