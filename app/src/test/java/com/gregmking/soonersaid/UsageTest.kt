@@ -49,7 +49,7 @@ class UsageTest {
         val request = server.takeRequest()
         assertEquals("/v1/user/subscription", request.target)
         assertEquals("one", request.headers["xi-api-key"])
-        assertEquals(Credits("free", "active", 2_600, 10_000, 1_800_864_000_000, false, time), Settings(RuntimeEnvironment.getApplication()).credits)
+        assertEquals(Credits("free", "active", 2_600, 10_000, 1_800_864_000_000, 0, time), Settings(RuntimeEnvironment.getApplication()).credits)
         assertEquals("7,400", shown().amount)
         assertEquals(0.26f, shown().used!!, 0.001f)
         assertTrue(shown().about, shown().about.startsWith("Free plan: 2,600 of 10,000 used. Enough for about 3 h 10 min. Renews Jan"))
@@ -74,7 +74,6 @@ class UsageTest {
             reply(401, """{"detail":{"status":"$body"}}""")
             refresh()
             assertEquals(NoCredits.NotAllowed, settings.noCredits)
-            time += 60_000
         }
         assertEquals("2 min", shown().amount)
         assertNull(shown().used)
@@ -130,19 +129,33 @@ class UsageTest {
         assertNull(settings.requests(Cleaner.MODELS[0]))
     }
 
+    @Test fun `a key that was put right counts at once`() {
+        reply(401, """{"detail":{"status":"missing_permissions"}}""")
+        refresh()
+        reply(200, account(2_600))
+        refresh(maxAge = 30_000)
+        assertEquals("7,400", shown().amount)
+    }
+
     @Test fun `credits that have been renewed since aren't shown`() {
         reply(200, account(10_000))
         refresh()
         assertTrue(shown().about, "used up. Prepaid credit" in shown().about)
         time = 1_800_864_000_000
         assertEquals("Dictated this month", shown().name)
+        // Read since: the service just hasn't moved the date on yet.
+        reply(200, account(10))
+        refresh()
+        assertEquals("9,990", shown().amount)
+        assertFalse(shown().about, "Renews" in shown().about)
     }
 
     @Test fun `billing beyond the plan is told from the reply`() {
-        fun bills(extra: String) = Credits.read(account(10_500, extra = extra), time).also { assertEquals(0, it.left) }.billsExtra
+        fun bills(extra: String) = Credits.read(account(10_500, extra = extra), time).also { assertEquals(0, it.left) }.extraLeft
         assertFalse(bills("0"))
         assertFalse(bills("null"))
         assertTrue(bills("5000"))
+        assertFalse(bills("500"))
         assertTrue(bills("\"unlimited\""))
     }
 
@@ -152,6 +165,8 @@ class UsageTest {
         assertEquals(220L, minutes("free", 10_000, words = true))
         assertEquals(27 * 60L, minutes("starter", 30_000))
         assertEquals(54 * 60L, minutes("starter", 60_000)) // with credits from last month
+        assertEquals(1_359 * 60L, minutes("growing_business", 1_800_000))
+        assertEquals(4_500 * 60L, minutes("scale_2024_08_10", 6_000_000))
         assertNull(minutes("creator", 100_000)) // an older plan of that name
         assertNull(minutes("enterprise", 9_000_000))
         assertEquals("25 min", length(25))
@@ -178,6 +193,9 @@ class UsageTest {
         val (first, second) = Cleaner.MODELS
         fun shown() = groqGauge(settings, time)!!
         assertEquals("–", shown().amount)
+        settings.setRequests("groq", second, Requests(100, 97, 0, time))
+        assertEquals("97", shown().amount)
+        assertTrue(shown().about, "with the backup model." in shown().about)
         settings.setRequests("groq", first, Requests(100, 82, 0, time))
         settings.setRequests("groq", second, Requests(100, 99, 0, time))
         assertEquals("82", shown().amount)

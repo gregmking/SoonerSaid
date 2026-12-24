@@ -64,9 +64,9 @@ its button and type into the field you're using. It never reads password fields.
 5. `Tidy` puts a space on either side where one is needed.
 
 What is left of your plans comes from the services themselves (`Usage`). ElevenLabs is asked only
-while the main screen is open; how many hours the credits last is an estimate, from the prices in `Credits.Plan`. Groq can't be
-asked, but says what is left with every answer. Neither reports prepaid credit or money spent, so the screen links to
-their own pages for that.
+while the main screen is open; how many hours the credits last is an estimate, from the prices in `Credits.Plan`. Groq
+can't be asked, but says what is left with every answer. ElevenLabs doesn't report prepaid credit, and Groq doesn't
+report money spent, so the screen links to their own pages for that.
 
 ### Changing how text is cleaned up
 

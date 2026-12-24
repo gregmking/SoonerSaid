@@ -18,14 +18,16 @@ data class Credits(
     val limit: Long,
     /** When the plan's credits are renewed, if the service says. */
     val renewsAt: Long?,
-    /** Whether use beyond the plan's credits is billed. Prepaid credit is something else, and isn't in the reply. */
-    val billsExtra: Boolean,
+    /** How many credits beyond the plan's may be used and billed. Prepaid credit is something else, and isn't in the reply. */
+    val extra: Long,
     val readAt: Long,
 ) {
     val left get() = (limit - used).coerceAtLeast(0)
 
-    /** Once the credits have been renewed, old numbers say nothing about the new ones. */
-    fun holds(now: Long) = renewsAt == null || now < renewsAt
+    val extraLeft get() = extra - (used - limit).coerceAtLeast(0) > 0
+
+    /** Numbers from before the credits were renewed say nothing about the new ones. */
+    fun holds(now: Long) = renewsAt == null || now < renewsAt || readAt >= renewsAt
 
     val plan get() = Plan.entries.find { it.tier == tier }
 
@@ -38,17 +40,18 @@ data class Credits(
     }
 
     /** From elevenlabs.io/pricing and /pricing/api in December 2026: what a month holds, in credits or in live transcription. */
+    // The names of the two largest don't match their titles: these are what elevenlabs.io/pricing links to.
     enum class Plan(val tier: String, val title: String, val credits: Long, val liveMinutes: Long) {
         Free("free", "Free", 10_000, 270),
         Starter("starter", "Starter", 30_000, 27 * 60),
         Creator("creator", "Creator", 121_000, 100 * 60),
         Pro("pro", "Pro", 600_000, 450 * 60),
-        Scale("scale", "Scale", 1_800_000, 1_359 * 60),
-        Business("business", "Business", 6_000_000, 4_500 * 60),
+        Scale("growing_business", "Scale", 1_800_000, 1_359 * 60),
+        Business("scale_2024_08_10", "Business", 6_000_000, 4_500 * 60),
     }
 
     fun toJson(): String = JSONObject().put("tier", tier).put("status", status).put("used", used).put("limit", limit)
-        .putOpt("renewsAt", renewsAt).put("billsExtra", billsExtra).put("readAt", readAt).toString()
+        .putOpt("renewsAt", renewsAt).put("extra", extra).put("readAt", readAt).toString()
 
     companion object {
         /** Cents an hour, live, and what is added for a list of names and terms. */
@@ -59,7 +62,7 @@ data class Credits(
             JSONObject(text).run {
                 Credits(
                     getString("tier"), getString("status"), getLong("used"), getLong("limit"),
-                    if (has("renewsAt")) getLong("renewsAt") else null, getBoolean("billsExtra"), getLong("readAt"),
+                    if (has("renewsAt")) getLong("renewsAt") else null, getLong("extra"), getLong("readAt"),
                 )
             }
         } catch (_: JSONException) {
@@ -75,7 +78,7 @@ data class Credits(
                 limit = getLong("character_limit"),
                 renewsAt = optLong("next_character_count_reset_unix").takeIf { it > 0 }?.times(1000),
                 // A number of credits, 0 for none, or "unlimited".
-                billsExtra = opt("max_credit_limit_extension").let { it == "unlimited" || it is Number && it.toLong() > 0 },
+                extra = opt("max_credit_limit_extension").let { if (it == "unlimited") Long.MAX_VALUE else (it as? Number)?.toLong() ?: 0 },
                 readAt = now,
             )
         }
@@ -85,8 +88,12 @@ data class Credits(
 /** Why there are no new numbers. */
 enum class NoCredits { NotAllowed, Refused, Unreachable }
 
-/** Asks ElevenLabs how much of the plan is used. That costs no credits. */
-class CreditCheck(private val settings: Settings, private val base: String = ELEVENLABS, private val now: () -> Long = System::currentTimeMillis) {
+/** Asks ElevenLabs how much of the plan is used. */
+class CreditCheck(
+    private val settings: Settings,
+    private val base: String = ELEVENLABS,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
     /** Asks, unless the last answer is younger than [maxAge], and keeps the answer in the settings. */
     suspend fun refresh(maxAge: Long) = oneAtATime.withLock {
         val key = settings.elevenLabsKey
@@ -100,7 +107,9 @@ class CreditCheck(private val settings: Settings, private val base: String = ELE
             val request = Request.Builder().url("$base/v1/user/subscription").header("xi-api-key", key).build()
             Result.success(Credits.read(http.newCall(request).reply().body, time))
         } catch (e: HttpError) {
-            wait = (e.headers["retry-after"]?.toLongOrNull() ?: 60).coerceIn(0, MAX_WAIT / 1000) * 1000
+            // A key that was refused may have been put right by the time someone comes back to the screen.
+            val usual = if (e.code == 429 || e.code >= 500) 60L else 0L
+            wait = (e.headers["retry-after"]?.toLongOrNull() ?: usual).coerceIn(0, MAX_WAIT / 1000) * 1000
             Result.failure(e)
         } catch (e: IOException) {
             Result.failure(e)
@@ -149,7 +158,8 @@ data class Requests(
     fun leftAt(now: Long): Long {
         val passed = (now - readAt).coerceAtLeast(0)
         val used = limit - left
-        return if (fullIn <= 0 || used <= 0) left.coerceIn(0, limit) else (left + used * passed.coerceAtMost(fullIn) / fullIn).coerceIn(0, limit)
+        val back = if (fullIn > 0 && used > 0) used * passed.coerceAtMost(fullIn) / fullIn else 0
+        return (left + back).coerceIn(0, limit)
     }
 
     fun toJson(): String = JSONObject().put("limit", limit).put("left", left).put("fullIn", fullIn).put("readAt", readAt)

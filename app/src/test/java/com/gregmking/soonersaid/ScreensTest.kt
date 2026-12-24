@@ -34,7 +34,7 @@ class ScreensTest {
         settings.groqKey = "sample"
         settings.dictionaryText = "Siobhan\nKubernetes\nA\nB\nC"
         settings.addSeconds(41 * 60)
-        settings.credits = Credits("free", "free", 2_600, 10_000, now + 9 * DAY, false, now)
+        settings.credits = Credits("free", "free", 2_600, 10_000, now + 9 * DAY, 0, now)
         settings.setRequests("sample", Cleaner.MODELS[0], Requests(100, 82, DAY / 5, now))
         settings.setRequests("sample", Cleaner.MODELS[1], Requests(100, 100, 0, now))
     }
@@ -55,7 +55,7 @@ class ScreensTest {
         compose.onNodeWithText("Edit ElevenLabs key").performScrollTo().assertIsDisplayed()
     }
     @Test fun homeUsedUp() {
-        settings.credits = Credits("starter", "active", 30_000, 30_000, now + 9 * DAY, false, now)
+        settings.credits = Credits("starter", "active", 30_000, 30_000, now + 9 * DAY, 0, now)
         for (model in Cleaner.MODELS) settings.setRequests("sample", model, Requests(100, 0, DAY, now, now + 600_000))
         draw("home-used-up") { Home(settings, null) {} }
     }

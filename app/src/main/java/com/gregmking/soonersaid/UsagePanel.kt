@@ -59,11 +59,14 @@ fun elevenLabsGauge(settings: Settings, now: Long): Gauge {
         } else {
             add("Your plan’s credits are used up.")
             add(
-                if (credits.billsExtra) "ElevenLabs bills what you dictate beyond them."
-                else "Prepaid credit still works, but ElevenLabs doesn’t report it here.",
+                when {
+                    credits.extraLeft -> "ElevenLabs bills what you dictate beyond them."
+                    credits.extra > 0 -> "So is the extra use you allowed on your account."
+                    else -> "Prepaid credit still works, but ElevenLabs doesn’t report it here."
+                },
             )
         }
-        credits.renewsAt?.let { add("Renews ${date(it)}.") }
+        credits.renewsAt?.takeIf { it > now }?.let { add("Renews ${date(it)}.") }
         if (credits.status in setOf("past_due", "incomplete", "free_disabled")) add("ElevenLabs reports a problem with your plan.")
         if (now - credits.readAt > STALE) add("As of ${date(credits.readAt)}, ${time(credits.readAt)}.")
     }
@@ -75,20 +78,24 @@ fun elevenLabsGauge(settings: Settings, now: Long): Gauge {
 fun groqGauge(settings: Settings, now: Long): Gauge? {
     if (settings.groqKey.isEmpty()) return null
     val (first, second) = Cleaner.MODELS.map(settings::requests)
-    if (first == null) return Gauge("Groq requests left", "–", null, "Groq says how many with each cleanup, so dictate something to see it.")
-    val left = first.leftAt(now)
-    val firstClosed = first.closedUntil > now
+    val shown = first ?: second
+        ?: return Gauge("Groq requests left", "–", null, "Groq says how many with each cleanup, so dictate something to see it.")
+    val left = shown.leftAt(now)
+    val firstClosed = first != null && first.closedUntil > now
     val secondClosed = second != null && second.closedUntil > now
     val about = when {
         firstClosed && secondClosed ->
             "The limit is reached. Until ${time(minOf(first.closedUntil, second.closedUntil))}, your words are typed without cleanup."
         firstClosed -> "The limit of the best model is reached until ${time(first.closedUntil)}. The backup model steps in."
+        // The best model can be out of order without saying what is left of it.
+        first == null -> "Of ${number(shown.limit)} a day with the backup model" +
+            if (secondClosed) ", which has reached its limit until ${time(shown.closedUntil)}." else ". The best model hasn’t answered yet."
         else -> listOfNotNull(
             "Of ${number(first.limit)} a day for cleanup. They come back little by little.",
             second?.let { "The backup model has ${number(it.leftAt(now))}." },
         ).joinToString(" ")
     }
-    return Gauge("Groq requests left", number(left), 1 - left.toFloat() / first.limit, about)
+    return Gauge("Groq requests left", number(left), 1 - left.toFloat() / shown.limit, about)
 }
 
 @Composable
