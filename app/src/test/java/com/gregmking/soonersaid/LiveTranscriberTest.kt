@@ -35,9 +35,9 @@ class LiveTranscriberTest {
     private val scope = CoroutineScope(Dispatchers.Default)
     private val connections = CopyOnWriteArrayList<Connection>()
     private val texts = CopyOnWriteArrayList<String>()
-    private var refusals = 0
+    private val refusals = CopyOnWriteArrayList<Int>()
     private val recording = Recording()
-    private val live by lazy { LiveTranscriber(speech(), recording, "Dear Ana, ", scope, { texts += it }, { refusals++ }) }
+    private val live by lazy { LiveTranscriber(speech(), recording, scope, { texts += it }, { refusals += it.code }).apply { begin("Dear Ana, ") } }
 
     /** One connection as the service sees it. [greeting] is what it says first. */
     private inner class Connection(val request: RecordedRequest, val greeting: List<JSONObject>) : WebSocketListener() {
@@ -166,6 +166,48 @@ class LiveTranscriberTest {
         assertEquals(recording.size, connections[0].commits.single())
     }
 
+    private fun partial(text: String, done: Double) =
+        JSONObject().put("message_type", "partial_transcript").put("text", text).put("turn_probability", done)
+
+    @Test fun `when the speaker seems done, the text is settled without waiting for the tap`() = runBlocking {
+        answers = { n -> committed(n - 1, if (n == 1) "See you then." else "Bye.") }
+        live.open()
+        speak(20)
+        until("it is connected") { connections.isNotEmpty() && connections[0].audio.size() == recording.size }
+        speak(3, level = 0f)
+        connections[0].socket.send(partial("See you", 0.3).toString())
+        until("it is shown") { texts.lastOrNull() == "See you" }
+        speak(3, level = 0f)
+        assertEquals(0, connections[0].commits.size)
+        connections[0].socket.send(partial("See you then", 0.95).toString())
+        until("it is shown") { texts.last() == "See you then" }
+        speak(1, level = 0f)
+        until("it is settled") { live.settled.text == "See you then." }
+        // Silence since: nothing is left to ask for.
+        speak(5, level = 0f)
+        assertEquals("See you then.", live.finish())
+        assertEquals(1, connections[0].commits.size)
+    }
+
+    @Test fun `what is said after that is still waited for`() = runBlocking {
+        answers = { n -> committed(n - 1, if (n == 1) "See you then." else "Bye.") }
+        live.open()
+        speak(20)
+        speak(3, level = 0f)
+        until("it is connected") { connections.isNotEmpty() && connections[0].audio.size() == recording.size }
+        connections[0].socket.send(partial("See you then", 0.95).toString())
+        until("it is shown") { texts.isNotEmpty() }
+        speak(1, level = 0f)
+        until("it is settled") { live.settled.text == "See you then." }
+        speak(4)
+        assertEquals("See you then. Bye.", live.finish())
+    }
+
+    @Test fun `silence needs no answer`() = runBlocking {
+        speak(5, level = 0f)
+        assertEquals("", live.finish())
+    }
+
     @Test fun `a very short take is long enough to be settled`() = runBlocking {
         answers = { committed(0, "Yes.") }
         live.open()
@@ -178,9 +220,38 @@ class LiveTranscriberTest {
         greetings = { listOf(JSONObject().put("message_type", "quota_exceeded").put("error", "No credit left")) }
         live.open()
         speak(2)
-        until("it is refused") { refusals == 1 }
+        until("it is refused") { refusals.toList() == listOf(402) }
         assertTrue(runCatching { runBlocking { live.finish() } }.isFailure)
         assertEquals(1, connections.size)
+    }
+
+    @Test fun `an error in between loses nothing`() = runBlocking {
+        greetings = { n -> if (n == 0) listOf(started("a")) else listOf(
+            JSONObject().put("message_type", "session_resumed").put("session_id", "a").put("resume_token", "b").put("audio_position_seconds", 0),
+        ) }
+        live.open()
+        speak(5)
+        until("the audio is there") { connections.isNotEmpty() && connections[0].audio.size() == recording.size }
+        connections[0].socket.send("""{"message_type":"commit_throttled"}""")
+        connections[0].socket.close(1011, null)
+        until("it is back") { connections.size == 2 }
+        answers = { committed(0, "Still here.") }
+        assertEquals("Still here.", live.finish())
+        assertArrayEquals(recording.slice(0), connections[1].audio.toByteArray())
+    }
+
+    @Test fun `a soft last word is waited for`() = runBlocking {
+        answers = { n -> committed(n - 1, if (n == 1) "See you then." else "Bye.") }
+        live.open()
+        speak(20)
+        speak(3, level = 0f)
+        until("it is connected") { connections.isNotEmpty() && connections[0].audio.size() == recording.size }
+        connections[0].socket.send(partial("See you then", 0.95).toString())
+        until("it is shown") { texts.isNotEmpty() }
+        speak(1, level = 0f)
+        until("it is settled") { live.settled.text == "See you then." }
+        speak(3, level = 0.01f)
+        assertEquals("See you then. Bye.", live.finish())
     }
 
     @Test fun `text so far is shown with what is settled`() {
@@ -190,8 +261,7 @@ class LiveTranscriberTest {
         connections[0].socket.send(committed(0, "One.").toString())
         connections[0].socket.send(committed(0, "One.").toString()) // again, after a resume
         connections[0].socket.send(JSONObject().put("message_type", "partial_transcript").put("text", "Two").toString())
-        until("it is shown") { texts.isNotEmpty() }
-        assertEquals("One. Two", texts.last())
+        until("it is shown") { texts.lastOrNull() == "One. Two" }
     }
 
     @Test fun `the rest is sent in one piece, and once more if that fails`() = runBlocking {

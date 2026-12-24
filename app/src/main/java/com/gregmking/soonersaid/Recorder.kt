@@ -53,9 +53,11 @@ class Recorder(
                 val pcm = chunk.copyOf(read)
                 val level = level(pcm)
                 onChunk(pcm, level)
-                // A real microphone always picks up something: pure zeros are Android's doing.
                 silent = if (level == 0f) silent + 1 else 0
-                if (silent == LOST_CHUNKS && running) onLost()
+                if (silent >= LOST_CHUNKS && running && record.activeRecordingConfiguration?.isClientSilenced == true) {
+                    silent = 0
+                    onLost()
+                }
             }
             runCatching { record.stop() }
             record.release()
@@ -68,7 +70,7 @@ class Recorder(
         running = false
     }
 
-    /** Returns once the last chunk has been delivered; takes up to two tenths of a second. */
+    /** Returns once the last chunk has been delivered, so for when something may still be being said. Takes up to two tenths of a second. */
     fun finish() {
         stop()
         worker?.join(1000)

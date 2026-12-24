@@ -17,15 +17,19 @@ import android.view.inputmethod.EditorInfo
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 
 /** Puts the button on whichever keyboard is open, and types the finished text through its own input connection. */
@@ -35,12 +39,14 @@ class DictationService : AccessibilityService() {
     /** The field a take was started in, and the text around its cursor (null where the app doesn't tell). */
     private class Target(val generation: Int, val packageName: String?, val fieldId: Int, val around: Pair<String, String>?, val place: Place)
 
-    private inner class Take(val target: Target, val recording: Recording = Recording()) {
+    private inner class Take(val target: Deferred<Target>, val recording: Recording = Recording()) {
         private val terms = settings.dictionary
         val speech get() = Speech(http, settings.elevenLabsKey, settings.language, terms)
         var loudest = 0f
         /** The microphone gave out before the user was done. */
         var cutShort = false
+        /** Why the service won't have this take. */
+        var refusal: HttpError? = null
 
         /** Null without a key: then the transcript is typed as it comes. */
         private val ahead = settings.groqKey.takeIf(String::isNotEmpty)?.let { FormatAhead(scope, cleaner::allowsGuess, ::clean) }
@@ -49,15 +55,19 @@ class DictationService : AccessibilityService() {
         private var pause: Job? = null
 
         val live = LiveTranscriber(
-            speech, recording, target.around?.first.orEmpty(), scope,
+            speech, recording, scope,
             onText = { text ->
                 whileListening {
                     bar.text(text)
                     heard(text)
                 }
             },
-            // Sending the whole recording brings up what is wrong, and keeps it for when that is put right.
-            onRefused = { whileListening { finish() } },
+            onRefused = { error ->
+                scope.launch {
+                    refusal = error
+                    if (take === this@Take && state == State.Listening) stopRefused()
+                }
+            },
         )
         val recorder = Recorder(
             onChunk = { pcm, level ->
@@ -97,8 +107,11 @@ class DictationService : AccessibilityService() {
         /** Also called on the tap that ends the take: often every word has been heard by then. */
         fun formatAhead() {
             pause?.cancel()
-            ahead?.begin(heard, target.place)
+            if (ahead != null) scope.launch { ahead.begin(heard, target.await().place) }
         }
+
+        /** Whether nothing has been said for a moment. */
+        val quiet get() = quietChunks >= 3
 
         /** [text] as it should be typed at [place], or as it is when it can't be cleaned up. */
         suspend fun cleanedUp(text: String, place: Place): String {
@@ -113,6 +126,7 @@ class DictationService : AccessibilityService() {
         fun close() {
             pause?.cancel()
             ahead?.cancel()
+            target.cancel()
             live.close()
             recorder.stop()
         }
@@ -146,7 +160,7 @@ class DictationService : AccessibilityService() {
         }
         Recording.read(unsent)?.let { recording ->
             // Android stopped the app before this could be sent. The field it was for is long gone, so it will be copied.
-            take = Take(Target(-1, null, 0, null, Place()), recording)
+            take = Take(CompletableDeferred(Target(-1, null, 0, null, Place())), recording)
             state = State.Failed
             bar.failed("Unsent dictation")
         }
@@ -216,28 +230,43 @@ class DictationService : AccessibilityService() {
         work?.cancel()
         state = State.Starting
         bar.starting()
-        work = scope.launch {
-            val started = generation
-            val info = field
-            val around = around()
-            val target = Target(started, info?.packageName, info?.fieldId ?: 0, around, Place.of(info, around))
-            if (settings.groqKey.isNotEmpty()) cleaner.warmUp(settings.groqKey)
-            MicService.start(this@DictationService) { ok ->
-                if (state != State.Starting) return@start
-                val new = Take(target)
-                if (!ok || !new.recorder.start()) {
-                    end()
-                    problem("Can't use the microphone")
-                    return@start
-                }
-                take = new
-                state = State.Listening
-                new.live.open()
-                // Only now is anything being recorded.
-                bar.text("Listening…")
-                bar.haptic()
-            }
+        val pressed = SystemClock.elapsedRealtime()
+        val started = generation
+        val info = field
+        // The other app can take seconds to say what is around the cursor. Everything else goes on meanwhile.
+        val around = scope.async { around() }
+        val target = scope.async {
+            val known = withTimeoutOrNull(400) { around.await() }
+            Target(started, info?.packageName, info?.fieldId ?: 0, known, Place.of(info, known))
         }
+        val new = Take(target)
+        take = new
+        new.live.open()
+        scope.launch { new.live.begin(target.await().around?.first.orEmpty()) }
+        if (settings.groqKey.isNotEmpty()) cleaner.warmUp(settings.groqKey)
+        MicService.start(this) { ok ->
+            if (take !== new) return@start
+            if (!ok || !new.recorder.start()) {
+                end()
+                problem("Can't use the microphone")
+                return@start
+            }
+            state = State.Listening
+            // Only now is anything being recorded.
+            bar.text("Listening…")
+            bar.haptic()
+            Log.i(TAG, "Listening after ${SystemClock.elapsedRealtime() - pressed} ms")
+            if (new.refusal != null) stopRefused()
+        }
+    }
+
+    /** Says what is wrong at once, rather than after everything has been said. */
+    private fun stopRefused() {
+        val current = take ?: return
+        if (current.recording.seconds >= 2) return finish() // Worth keeping until it is put right.
+        val message = explain(current.refusal)
+        end()
+        problem(message)
     }
 
     private fun finish() {
@@ -247,7 +276,7 @@ class DictationService : AccessibilityService() {
         val stopped = SystemClock.elapsedRealtime()
         current.formatAhead()
         work = scope.launch {
-            withContext(Dispatchers.IO) { current.recorder.finish() }
+            if (current.quiet) current.recorder.stop() else withContext(Dispatchers.IO) { current.recorder.finish() }
             settings.addSeconds(current.recording.seconds)
             MicService.stop(this@DictationService)
             if (current.loudest == 0f) {
@@ -266,7 +295,8 @@ class DictationService : AccessibilityService() {
             }
             current.live.close()
             val transcribed = SystemClock.elapsedRealtime()
-            if (text != null) deliver(current, text) else transcribeAgain(current)
+            // Nothing at all, though there was sound: worth a second opinion.
+            if (!text.isNullOrBlank()) deliver(current, text) else transcribeAgain(current)
             // Times only, never what was said.
             Log.i(TAG, "Take of ${current.recording.seconds} s: transcript after ${transcribed - stopped} ms, done after ${SystemClock.elapsedRealtime() - stopped} ms")
         }
@@ -281,29 +311,31 @@ class DictationService : AccessibilityService() {
 
     private suspend fun transcribeAgain(current: Take) {
         try {
-            deliver(current, transcribeRest(current.speech, current.recording, current.live.settled))
+            val settled = current.live.settled.takeIf { it.text.isNotBlank() } ?: Settled()
+            deliver(current, transcribeRest(current.speech, current.recording, settled))
         } catch (e: IOException) {
             Log.w(TAG, "Transcription failed: ${e.message}")
             // The recording is kept until it goes through or is dismissed, even if Android stops the app meanwhile.
             state = State.Failed
             withContext(Dispatchers.IO) { runCatching { current.recording.save(unsent) } }
-            bar.failed(
-                when ((e as? HttpError)?.code) {
-                    401, 403 -> "Check your ElevenLabs key"
-                    402, 429 -> "ElevenLabs limit reached"
-                    null -> "No connection"
-                    else -> "Couldn't transcribe"
-                },
-            )
+            bar.failed(explain(e))
         }
     }
 
+    private fun explain(e: IOException?) = when ((e as? HttpError)?.code) {
+        401, 403 -> "Check your ElevenLabs key"
+        402, 429 -> "ElevenLabs limit reached"
+        null -> "No connection"
+        else -> "Couldn't transcribe"
+    }
+
     private suspend fun deliver(current: Take, transcript: String) {
+        val target = current.target.await()
         // The cursor may have moved since the take began. If the field is gone, the text is copied, fit for where it was.
         val around = around()
-        val place = if (isSameField(current.target, around)) Place.of(field, around) else current.target.place
+        val place = if (isSameField(target, around)) Place.of(field, around) else target.place
         val text = current.cleanedUp(transcript, place)
-        val message = (if (text.isEmpty()) null else insert(current.target, text)) ?: "The microphone stopped early".takeIf { current.cutShort }
+        val message = (if (text.isEmpty()) null else insert(target, text)) ?: "The microphone stopped early".takeIf { current.cutShort }
         unsent.delete()
         end()
         when {
