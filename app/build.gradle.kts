@@ -20,7 +20,7 @@ android {
         minSdk = 33
         targetSdk = 37
         // Bump versionName for each release; versionCode follows it (1.2.3 -> 10203), so updates install over it.
-        versionName = "1.0.0"
+        versionName = "1.1.0"
         versionCode = versionName!!.split(".").map(String::toInt).let { (a, b, c) -> a * 10000 + b * 100 + c }
     }
 
