@@ -7,11 +7,12 @@ import android.media.MediaRecorder
 import kotlin.concurrent.thread
 import kotlin.math.sqrt
 
-const val SAMPLE_RATE = 16_000
-const val BYTES_PER_SECOND = SAMPLE_RATE * 2
-
-/** Reads the microphone in tenths of a second: 16 kHz mono, 16-bit little-endian. */
-class Recorder(private val onChunk: (pcm: ByteArray, level: Float) -> Unit) {
+/** Reads the microphone in tenths of a second. Both callbacks come on the recorder's own thread. */
+class Recorder(
+    private val onChunk: (pcm: ByteArray, level: Float) -> Unit,
+    /** The microphone stopped, or went silent because a call or another app has it. */
+    private val onLost: () -> Unit,
+) {
     @Volatile private var running = false
     private var worker: Thread? = null
 
@@ -39,26 +40,38 @@ class Recorder(private val onChunk: (pcm: ByteArray, level: Float) -> Unit) {
         running = true
         worker = thread(name = "recorder") {
             val chunk = ByteArray(BYTES_PER_SECOND / 10)
+            var silent = 0
             // One chunk more after stop, so the end of the last word isn't cut off.
             var last = false
             while (!last) {
                 last = !running
                 val read = record.read(chunk, 0, chunk.size)
-                if (read <= 0) break
+                if (read <= 0) {
+                    if (running) onLost()
+                    break
+                }
                 val pcm = chunk.copyOf(read)
-                onChunk(pcm, level(pcm))
+                val level = level(pcm)
+                onChunk(pcm, level)
+                // A real microphone always picks up something: pure zeros are Android's doing.
+                silent = if (level == 0f) silent + 1 else 0
+                if (silent == LOST_CHUNKS && running) onLost()
             }
-            record.stop()
+            runCatching { record.stop() }
             record.release()
         }
         return true
     }
 
-    /** Returns once the last chunk has been delivered; takes up to two tenths of a second. */
+    /** Lets go of the microphone without waiting for it. */
     fun stop() {
         running = false
+    }
+
+    /** Returns once the last chunk has been delivered; takes up to two tenths of a second. */
+    fun finish() {
+        stop()
         worker?.join(1000)
-        worker = null
     }
 
     private fun level(pcm: ByteArray): Float {
@@ -68,5 +81,9 @@ class Recorder(private val onChunk: (pcm: ByteArray, level: Float) -> Unit) {
             sum += sample.toDouble() * sample
         }
         return (sqrt(sum / (pcm.size / 2)) / Short.MAX_VALUE).toFloat()
+    }
+
+    private companion object {
+        const val LOST_CHUNKS = 20
     }
 }
