@@ -2,11 +2,13 @@ package com.gregmking.soonersaid
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import android.widget.TextView
 import java.io.File
 import java.time.Duration
@@ -267,6 +269,40 @@ class KeyboardBarTest {
         bar.hide()
         letPass(1000)
         assertFalse(inWindow)
+    }
+
+    @Test fun `stays where it is when the keyboard slides away`() {
+        val keyboard = Rect(0, (500 * density).toInt(), (390 * density).toInt(), (844 * density).toInt())
+        fun place() = (bar.strip.layoutParams as WindowManager.LayoutParams).y
+        bar.idle()
+        bar.show(keyboard)
+        bar.starting()
+        val before = place()
+        bar.show(Rect(keyboard).apply { offset(0, (300 * density).toInt()) })
+        assertEquals(before, place())
+        bar.show(Rect(keyboard).apply { top -= 100; bottom -= 100 })
+        assertEquals(before - 100, place())
+        bar.release()
+    }
+
+    @Test fun `a see-through button never shows behind a bar that moves`() {
+        settings.buttonStyle = ButtonStyle.Quiet
+        bar.idle()
+        layOut()
+        fun opaque() = Color.alpha(bar.strip.color) == 255
+        bar.starting()
+        repeat(100) {
+            assertTrue(opaque())
+            bar.step(8)
+        }
+        bar.idle()
+        var steps = 0
+        while (bar.strip.bar != bar.whole && steps++ < 200) {
+            assertTrue(opaque())
+            bar.step(8)
+        }
+        move(1000)
+        assertEquals(Color.TRANSPARENT, bar.strip.color)
     }
 
     /** Draws the changes, a frame below the other, into build/screens/motion.png. */

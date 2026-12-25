@@ -13,7 +13,6 @@ import android.graphics.Region
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.graphics.drawable.TransitionDrawable
 import android.os.Build
 import android.os.SystemClock
 import android.text.TextUtils
@@ -33,6 +32,7 @@ import android.view.animation.AnimationUtils
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -156,6 +156,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private val inset = Spring()
     private val blend = Spring(near = 0.01f)
     private val springs = listOf(left, right, inset, blend)
+    /** Behind a button that is see-through, the bar has to go once it is as small as the button. */
+    private val cover = Fade()
 
     internal val strip = Strip(service).apply {
         val high = BAR_HEIGHT.dp()
@@ -203,7 +205,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private var startedAt = 0L
     /** When a finger last came down on the cross or the end of the bar, until it is known what for. */
     private var touchedAt: Long? = null
-    private val still get() = springs.none { it.moving } && parts.none { it.moving }
+    private val still get() = springs.none { it.moving } && parts.none { it.moving } && !cover.moving
     private var steppedAt = 0L
     private val frame = Runnable {
         val now = AnimationUtils.currentAnimationTimeMillis()
@@ -245,6 +247,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     fun show(keyboardBounds: Rect) {
         open = true
+        // The keyboard is on its way out, or in. What is going on stays where it can be seen and stopped.
+        if (attached && (expanded || moving) && Nook.isSliding(keyboardBounds, screen())) return
         val resized = keyboard.width() != keyboardBounds.width()
         keyboard = Rect(keyboardBounds)
         colors(gently = false)
@@ -420,24 +424,20 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     private fun setIcon(stage: End) {
         val icon = stage.icon?.let(service::getDrawable) ?: Dots(service)
-        val before = end.drawable?.let { if (it is TransitionDrawable) it.getDrawable(1) else it }
+        val before = end.drawable?.let { if (it is Swap) it.after else it }
         if (before == null || !finish.seen || !canMove) return end.setImageDrawable(icon)
-        end.setImageDrawable(
-            TransitionDrawable(arrayOf(before, icon)).apply {
-                for (i in 0..1) setLayerGravity(i, Gravity.CENTER)
-                isCrossFadeEnabled = true
-                startTransition(120)
-            },
-        )
+        end.setImageDrawable(Swap(before, icon))
     }
 
     /** What it takes to get from here to there, a frame at a time. */
     internal fun step(milliseconds: Long) {
         if (!moving) return
-        val seconds = milliseconds.coerceIn(0, 64) / 1000f
+        // When the phone was too busy to draw, it goes on from there rather than skip ahead.
+        val seconds = milliseconds.coerceIn(0, 20) / 1000f
         val pace = if (expanded) 27f else 36f // It closes a little faster.
         for (spring in springs) spring.step(seconds, pace)
         for (part in parts) part.step(seconds, pace)
+        if (!left.moving && !right.moving) cover.step(seconds)
         if (still) return settle()
         draw()
         strip.postOnAnimation(frame)
@@ -458,6 +458,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         strip.removeCallbacks(frame)
         for (spring in springs) spring.jump()
         for (part in parts) part.jump()
+        cover.jump()
         draw()
         main.imageAlpha = 255
         if (button.shown) mark.visibility = View.GONE
@@ -481,8 +482,12 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private fun colors(gently: Boolean) {
         val dark = ButtonLook.isDark(service, settings)
         val plain = if (problem) ButtonLook.ofProblem(service, settings.buttonStyle, dark) else ButtonLook.of(service, settings.buttonStyle, dark)
+        val clear = Color.alpha(plain.button) == 0
+        cover.shown = expanded || !clear
+        // It hides the picture of the button from the start, or there would be two quote marks.
+        if (cover.shown) cover.jump()
         // The bar comes from the button and goes back to it, and so does the quote mark.
-        val after = plain.copy(bar = if (expanded) plain.bar else plain.button, mark = if (stage != null || noting) plain.mark else plain.onButton)
+        val after = plain.copy(bar = if (expanded || clear) plain.bar else plain.button, mark = if (stage != null || noting) plain.mark else plain.onButton)
         if (after == lookAfter) return
         lookBefore = look ?: after
         lookAfter = after
@@ -493,7 +498,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     }
 
     private fun paint(look: ButtonLook) {
-        if (look == this.look && strip.color == look.bar) return
+        strip.color = ColorUtils.setAlphaComponent(look.bar, (Color.alpha(look.bar) * cover.value).toInt())
+        if (look == this.look) return
         this.look = look
         fun ImageView.tint(color: Int) {
             imageTintList = ColorStateList.valueOf(color)
@@ -510,7 +516,6 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         cancel.tint(look.onBar)
         end.background.setTint(look.end)
         end.tint(look.onEnd)
-        strip.color = look.bar
     }
 
     private fun paintPicture() {
