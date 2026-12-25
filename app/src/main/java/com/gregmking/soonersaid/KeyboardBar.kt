@@ -9,6 +9,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
@@ -84,7 +85,6 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private val end = ImageButton(service).apply {
         background = pill()
         foreground = pressed()
-        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         setOnClickListener { if (!tooSoon()) press(onMain) }
     }
 
@@ -140,6 +140,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private var stage: End? = null
     private val problem get() = stage == End.Retry
     private var offering = false
+    /** What was offered last. */
+    private var choice: Choice? = null
     /** Where the bar will be once it stops moving. */
     internal val whole = RectF()
     private var moving = false
@@ -337,7 +339,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         cross.shown = stage != null
         offer.shown = choice != null
         if (choice != null) {
-            action.setImageResource(choice.icon)
+            if (choice != this.choice) action.change(service.getDrawable(choice.icon), offer)
+            this.choice = choice
             action.contentDescription = service.getString(choice.description)
             action.setOnClickListener { press(then) }
         } else {
@@ -346,7 +349,9 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
             action.isClickable = false
         }
         if (stage != null && stage != stageBefore) {
-            setIcon(stage)
+            end.change(stage.icon?.let(service::getDrawable) ?: Dots(service), finish)
+            // Said aloud only when it is news: any sooner, and the microphone would hear it.
+            end.accessibilityLiveRegion = if (problem) View.ACCESSIBILITY_LIVE_REGION_POLITE else View.ACCESSIBILITY_LIVE_REGION_NONE
             end.contentDescription = service.getString(stage.description)
             end.isEnabled = stage != End.Working
         }
@@ -365,11 +370,10 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         fade()
     }
 
-    private fun setIcon(stage: End) {
-        val icon = stage.icon?.let(service::getDrawable) ?: Dots(service)
-        val before = end.drawable?.let { if (it is Swap) it.after else it }
-        if (before == null || !finish.seen || !canMove) return end.setImageDrawable(icon)
-        end.setImageDrawable(Swap(before, icon))
+    /** To another icon, which fades in if [part] can be seen already. */
+    private fun ImageButton.change(icon: Drawable?, part: Part<*>) {
+        val before = drawable?.let { if (it is Swap) it.after else it }
+        setImageDrawable(if (before == null || icon == null || !part.seen || !canMove) icon else Swap(before, icon))
     }
 
     /** What it takes to get from here to there, a frame at a time. */

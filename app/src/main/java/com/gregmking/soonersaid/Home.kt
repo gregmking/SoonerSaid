@@ -59,7 +59,7 @@ enum class Hitch(val title: String, val about: String, val fix: String, val goTo
 }
 
 @Composable
-fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis(), recent: String = recentLine(emptyList(), 0), go: (Screen) -> Unit) {
+fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis(), recent: String = recentLine(emptyList(), 0), trouble: Trouble? = settings.trouble, go: (Screen) -> Unit) {
     val p = palette
     val (hero, ink, mark) = if (hitch == null) Triple(Blue, Color.White, Pink) else Triple(Pink, Ink, Blue)
     SystemBars(hero, p.ground)
@@ -74,7 +74,7 @@ fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis
                 Quote(false, 36.dp, mark, Modifier.padding(top = 8.dp))
             }
             Text(
-                hitch?.about ?: settings.trouble?.about ?: "Tap the quote mark on your keyboard, talk, then tap the closing one.",
+                hitch?.about ?: trouble?.about ?: "Tap the quote mark on your keyboard, talk, then tap the closing one.",
                 Modifier.padding(top = 14.dp, bottom = 18.dp), ink,
             )
             if (hitch == null) BigButton("Try it here", color = Pink, onColor = Ink) { go(Screen.Try) }

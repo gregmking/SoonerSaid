@@ -116,7 +116,9 @@ fun App(elevenLabs: String = ELEVENLABS) {
             }
             val said by history.said.collectAsState()
             val unsent by history.unsent.collectAsState()
-            Home(settings, hitch, now, recentLine(said, unsent.size)) { screen = it }
+            // Once nothing waits to be sent, there is nothing more to say about it.
+            val trouble = settings.trouble.takeUnless { it == Trouble.Offline && unsent.isEmpty() }
+            Home(settings, hitch, now, recentLine(said, unsent.size), trouble) { screen = it }
         }
         Screen.Recent -> RecentPage(history, { DictationService.sendNow() }, ::back)
         Screen.Words -> WordsPage(settings, ::back)

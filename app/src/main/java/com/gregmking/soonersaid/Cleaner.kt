@@ -33,6 +33,11 @@ class Cleaner(
     /** Best first. Each has limits of its own, so the second steps in when the first has run out. */
     private val models = MODELS.map { it to Budget(now) }
 
+    @Volatile private var refusedKey: String? = null
+
+    /** Whether the service didn't accept [apiKey] the last time. */
+    fun refused(apiKey: String) = refusedKey == apiKey
+
     /** Opens the connection while the user is still talking, so the first request doesn't wait for it. */
     fun warmUp(apiKey: String) {
         val request = Request.Builder().url("$base/models").header("Authorization", "Bearer $apiKey").build()
@@ -54,7 +59,10 @@ class Cleaner(
                 ask(apiKey, model, budget, transcript, terms, place)
             } catch (e: HttpError) {
                 Log.w(TAG, "Cleanup refused by $model: ${e.message}")
-                if (e.code == 401 || e.code == 403) return null
+                if (e.code == 401 || e.code == 403) {
+                    refusedKey = apiKey
+                    return null
+                }
                 val rest = budget.close(e.headers)
                 val time = System.currentTimeMillis()
                 if (e.code == 429) Requests.read(e.headers, time, closedUntil = time + rest)?.let { onRequests(apiKey, model, it) }
@@ -107,6 +115,7 @@ class Cleaner(
             .build()
         val limit = 3_000L + 2 * transcript.length
         val reply = http.newBuilder().callTimeout(limit, TimeUnit.MILLISECONDS).build().newCall(request).reply()
+        refusedKey = null
         budget.read(reply.headers)
         Requests.read(reply.headers, System.currentTimeMillis())?.let { onRequests(apiKey, model, it) }
         val choice = JSONObject(reply.body).getJSONArray("choices").getJSONObject(0)

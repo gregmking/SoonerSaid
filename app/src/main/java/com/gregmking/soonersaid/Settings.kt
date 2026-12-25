@@ -26,7 +26,7 @@ class Settings(context: Context) {
         get() = prefs.getString("groq_key", null).orEmpty()
         set(value) {
             if (value.trim() == groqKey) return
-            prefs.edit { putString("groq_key", value.trim()); Cleaner.MODELS.forEach { remove("requests $it") } }
+            prefs.edit { putString("groq_key", value.trim()); Cleaner.MODELS.forEach { remove("requests $it") }; remove("trouble") }
         }
 
     /** What went wrong with the last dictation, if anything. */

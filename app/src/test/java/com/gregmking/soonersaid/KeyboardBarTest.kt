@@ -9,6 +9,8 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.TextView
 import java.io.File
 import java.time.Duration
@@ -194,6 +196,69 @@ class KeyboardBarTest {
         }
     }
 
+    /** Within a frame, nothing goes further than a spring would take it, or appears all at once. */
+    @Test fun `nothing jumps on the way from anything to anything`() {
+        class Seen(val x: Float, val alpha: Float)
+        fun look(): Map<View, Seen> {
+            val views = (0 until bar.strip.childCount).map(bar.strip::getChildAt)
+            val all = views.filter { it.visibility == View.VISIBLE }.associateWith { Seen(it.translationX, it.alpha) }
+            // At rest, the button has a quote mark of its own, in the middle.
+            val button = views.first()
+            val quote = views.first { it.contentDescription == null }
+            val own = Seen(button.translationX + (button.layoutParams.width - (quote as ImageView).drawable.intrinsicWidth) / 2, 1f)
+            return if (quote in all || button !in all) all else all + (quote to own)
+        }
+        for (offset in listOf(0, 300)) for ((i, from) in moments.withIndex()) for ((j, to) in moments.withIndex()) {
+            settings.buttonOffset = offset to 0
+            bar.from()
+            layOut()
+            val first = look()
+            val bounds = RectF(bar.strip.bar)
+            bar.to()
+            var before = first
+            var edges = RectF(bounds)
+            val frames = ArrayList<Pair<Map<View, Seen>, RectF>>()
+            repeat(125) {
+                bar.step(8)
+                frames += look() to RectF(bar.strip.bar)
+            }
+            val last = frames.last()
+            for ((n, frame) in frames.withIndex()) {
+                val where = "From $i to $j, button at $offset, frame $n"
+                val (now, whole) = frame
+                assertTrue(where, abs(whole.left - edges.left) <= 0.12f * abs(last.second.left - bounds.left) + 1)
+                assertTrue(where, abs(whole.right - edges.right) <= 0.12f * abs(last.second.right - bounds.right) + 1)
+                for ((view, shown) in now) {
+                    val name = "$where, ${view.contentDescription ?: "quote"}"
+                    val was = before[view]
+                    if (was == null) {
+                        assertTrue("$name appears", shown.alpha < 0.12f)
+                        continue
+                    }
+                    assertTrue("$name: alpha ${was.alpha} to ${shown.alpha}", abs(shown.alpha - was.alpha) < 0.12f)
+                    val all = abs((last.first[view] ?: continue).x - (first[view] ?: continue).x)
+                    assertTrue("$name: ${was.x} to ${shown.x}", abs(shown.x - was.x) <= 0.12f * all + 1)
+                }
+                before = now
+                edges = whole
+            }
+        }
+    }
+
+    @Test fun `one offer fades into another`() {
+        layOut()
+        bar.offer(KeyboardBar.Choice.Undo) {}
+        move(1000)
+        fun icon(description: Int) = ArrayList<View>().also { bar.strip.findViewsWithText(it, service.getString(description), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.single() as ImageButton
+        assertFalse(icon(R.string.undo).drawable is Swap)
+        bar.offer(KeyboardBar.Choice.Copy) {}
+        assertTrue(icon(R.string.copy).drawable is Swap)
+        bar.idle()
+        move(1000)
+        bar.offer(KeyboardBar.Choice.Undo) {}
+        assertFalse(icon(R.string.undo).drawable is Swap)
+    }
+
     @Test fun `a slow double tap is one too, and nothing stays pressed`() {
         var cancelled = 0
         bar.onCancel = { cancelled++ }
@@ -312,7 +377,7 @@ class KeyboardBarTest {
 
     /** Draws the changes, a frame below the other, into build/screens/motion.png. */
     @Test fun film() {
-        val changes = listOf(0 to 1, 1 to 6, 6 to 0, 1 to 5, 5 to 0, 5 to 1, 1 to 7, 7 to 0)
+        val changes = listOf(0, 1, 4, 5, 6, 7).let { all -> all.flatMap { from -> all.filter { it != from }.map { from to it } } }
         val frames = listOf(0, 30, 60, 100, 150, 200, 300, 500)
         val sheet = Bitmap.createBitmap((changes.size * 406 * density).toInt(), (frames.size * 60 * density).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(sheet)

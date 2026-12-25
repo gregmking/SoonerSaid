@@ -397,14 +397,14 @@ class DictationService : AccessibilityService() {
             val settled = current.live.settled.takeIf { it.text.isNotBlank() } ?: Settled()
             val transcript = transcribe(current.speech, backup(), current.recording, settled, refusal)
             // The backup made up for it, but it is good to know.
-            deliver(current, transcript.text, if (transcript.byBackup && refusal != null) Trouble.of(refusal) else null)
+            deliver(current, transcript.text, transcript.problem?.let(Trouble::of))
         } catch (e: IOException) {
             Log.w(TAG, "Transcription failed: ${e.message}")
             // It is kept until it goes through or is deleted, even if Android stops the app meanwhile.
             state = State.Failed
             val saved = current.saved ?: withContext(Dispatchers.IO) { history.save(current.recording) }
             current.saved = saved
-            settings.trouble = Trouble.of(e)
+            settings.trouble = if (saved != null) Trouble.of(e) else Trouble.NoRoom
             bar.failed()
             // Without room to save it, it stays until the user decides.
             if (saved != null) after(TIME_TO_CHOOSE) { release() }
@@ -418,20 +418,22 @@ class DictationService : AccessibilityService() {
     }
 
     private suspend fun deliver(current: Take, transcript: String, trouble: Trouble? = null) {
-        settings.trouble = trouble
         val target = current.target.await()
         // The cursor may have moved since the take began. If the field is gone, the text is copied, fit for where it was.
         val around = around()
         val place = if (isSameField(target, around)) Place.of(field, around) else target.place
-        val text = current.cleanedUp(transcript, place) ?: transcript
+        val cleaned = current.cleanedUp(transcript, place)
+        // It may be no more than a new line.
+        val text = if (transcript.isBlank()) "" else cleaned ?: transcript
+        settings.trouble = trouble ?: Trouble.GroqKey.takeIf { cleaned == null && transcript.isNotBlank() && cleaner.refused(settings.groqKey) }
         if (!target.secret && transcript.isNotBlank()) history.add(Said(System.currentTimeMillis(), text.ifBlank { transcript }))
         current.typing = true
-        val typed = if (text.isBlank()) null else insert(target, text)
+        val typed = if (text.isEmpty()) null else insert(target, text)
         current.saved?.let(history::drop)
         end()
         when {
             // Nothing was heard, or only words like "um".
-            text.isBlank() -> Unit
+            text.isEmpty() -> Unit
             typed == null -> offer(KeyboardBar.Choice.Copy) { copy(text) }
             else -> {
                 bar.haptic()
@@ -497,7 +499,6 @@ class DictationService : AccessibilityService() {
         if (text.isNotBlank()) {
             history.add(Said(file.madeAt, text))
             news = text
-            settings.trouble = null
         }
         history.drop(file)
         tellNews()
@@ -611,6 +612,7 @@ class DictationService : AccessibilityService() {
             delay(time.toLong())
             hold = null
             then()
+            delay(400) // The one is gone before the other comes.
             tellNews()
         }
     }

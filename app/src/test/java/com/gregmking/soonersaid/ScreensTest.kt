@@ -12,7 +12,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import java.io.File
+import java.io.IOException
+import java.net.SocketTimeoutException
 import okhttp3.Headers
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -66,6 +69,10 @@ class ScreensTest {
         settings.trouble = Trouble.of(HttpError(401, Headers.headersOf()))
         draw("home-trouble") { Home(settings, null) {} }
         compose.onNodeWithText(Trouble.Key.about).assertIsDisplayed()
+    }
+    @Test fun `every trouble has its own words`() {
+        assertEquals(Trouble.entries.size, Trouble.entries.map(Trouble::about).toSet().size)
+        assertEquals(listOf(Trouble.Offline, Trouble.Service, Trouble.Limit), listOf(IOException(), SocketTimeoutException(), HttpError(429, Headers.headersOf())).map(Trouble::of))
     }
     @Test fun homeOff() = draw("home-off") { Home(settings, Hitch.Button) {} }
     @Test fun homeNoKey() = draw("home-nokey") { Home(settings.apply { elevenLabsKey = "" }, Hitch.Key) {} }
