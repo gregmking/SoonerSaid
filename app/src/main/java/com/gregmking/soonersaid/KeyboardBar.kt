@@ -144,6 +144,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private var choice: Choice? = null
     /** What it does. It holds on to what it is about, such as a whole recording, so it goes when the offer does. */
     private var onAction: () -> Unit = {}
+    /** Shows the rest, when the keyboard has come back. */
+    private var waiting: (() -> Unit)? = null
     /** Where the bar will be once it stops moving. */
     internal val whole = RectF()
     private var moving = false
@@ -218,15 +220,17 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         }
         // What is going on stays where it can be seen and stopped, wherever the keyboard goes with its app.
         if (attached && (expanded || moving) && moved && !rests && placedOn == screen()) return
-        // The keyboard came back with the button on it. What else there is still to show grows out of that again.
-        val stage = stage
-        val choice = choice.takeIf { offering }
-        val then = onAction
-        val again = !attached && expanded
-        if (again) set(null)
+        // The keyboard comes back with the button on it. What else there is still to show grows out of that, once it is there.
+        if (!attached && expanded) {
+            val stage = stage
+            val choice = choice.takeIf { offering }
+            val then = onAction
+            set(null)
+            waiting = { set(stage, choice, then) }
+        }
         follow((if ((expanded || moving) && moved && !rests) usual() else null) ?: keyboardBounds)
         appear()
-        if (again) set(stage, choice, then)
+        if (settled) waiting?.invoke()
         fade()
     }
 
@@ -424,6 +428,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     }
 
     private fun set(stage: End?, choice: Choice? = null, then: () -> Unit = {}) {
+        waiting = null
         val stageBefore = this.stage
         this.stage = stage
         offering = choice != null

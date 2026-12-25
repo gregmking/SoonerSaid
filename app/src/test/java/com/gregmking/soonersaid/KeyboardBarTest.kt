@@ -353,14 +353,29 @@ class KeyboardBarTest {
         letPass(1000)
         assertFalse(inWindow)
 
-        bar.show(keyboard, settled = true)
+        // Not while the keyboard still moves, or there would be two buttons.
+        bar.show(Rect(keyboard).apply { offset(0, (300 * density).toInt()) }, settled = false)
+        letPass(1000)
+        bar.show(keyboard, settled = false)
+        letPass(1000)
         assertTrue(inWindow)
+        assertTrue(bar.strip.bar.width() < 72 * density)
+        bar.show(keyboard, settled = true)
         assertTrue(bar.strip.bar.width() < 72 * density)
         letPass(1000)
         assertEquals(full, bar.strip.bar.width(), 1f)
         val undo = ArrayList<View>().also { bar.strip.findViewsWithText(it, service.getString(R.string.undo), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.single()
         assertTrue(undo.performClick())
         assertEquals(1, undone)
+
+        // By then there may be nothing left to show.
+        bar.hide()
+        letPass(1000)
+        bar.show(keyboard, settled = false)
+        bar.idle()
+        bar.show(keyboard, settled = true)
+        letPass(1000)
+        assertTrue(bar.strip.bar.width() < 72 * density)
         bar.release()
     }
 
