@@ -68,13 +68,15 @@ class KeyboardPicture(private val service: AccessibilityService, width: Int, hei
 /**
  * Where the keyboard is within its window. That stays the same while the window slides, or grows and shrinks with an app
  * that opens or closes. But Android tells of the two at different moments, so they are only compared when both are at rest.
+ * Each way up of the screen has a place of its own.
  */
 class Nook {
+    private class Place(val keyboard: Rect?, val width: Int, val height: Int)
+
+    private val places = HashMap<Rect, Place>()
+
     /** Pixels from the top left of the window. Null until it is known. */
-    var keyboard: Rect? = null
-        private set
-    private var width = 0
-    private var height = 0
+    fun keyboard(screen: Rect) = places[screen]?.keyboard
 
     /**
      * [window] is where it is seen on the [screen], and [size] what it measures itself. [settled] means that nothing has
@@ -87,13 +89,14 @@ class Nook {
         // Only a keyboard as wide as its window shows by itself that it isn't shrunk.
         val still = whole && keyboard != null && !keyboard.isEmpty && !isSliding(keyboard, screen) && window.contains(keyboard) &&
             (settled || keyboard.width() == size.width())
-        if (still) {
-            this.keyboard = Rect(keyboard).apply { offset(-window.left, -window.top) }
-        } else if (this.keyboard == null || size.width() != width || size.height() != height) {
-            this.keyboard = if (guess) Rect(0, 0, size.width(), size.height()) else null
+        val before = places[screen]
+        val within = when {
+            still -> Rect(keyboard).apply { offset(-window.left, -window.top) }
+            before?.keyboard != null && before.width == size.width() && before.height == size.height() -> before.keyboard
+            guess -> Rect(0, 0, size.width(), size.height())
+            else -> null
         }
-        width = size.width()
-        height = size.height()
+        places[Rect(screen)] = Place(within, size.width(), size.height())
         return still
     }
 

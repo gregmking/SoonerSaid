@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.InputMethod
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -249,6 +250,11 @@ class DictationService : AccessibilityService() {
             updateBar(settled = true)
             tellNews()
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::bar.isInitialized) bar.turned()
     }
 
     override fun onInterrupt() = Unit

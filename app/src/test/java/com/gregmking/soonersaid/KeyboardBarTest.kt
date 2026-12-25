@@ -20,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -307,6 +308,26 @@ class KeyboardBarTest {
         assertTrue(place() < before - 100)
         bar.starting()
         assertEquals(before - 100, place())
+        bar.release()
+    }
+
+    @Test fun `goes where the keyboard was when the phone is turned back`() {
+        val keyboard = Rect(0, (500 * density).toInt(), (390 * density).toInt(), (844 * density).toInt())
+        fun place() = (bar.strip.layoutParams as WindowManager.LayoutParams).run { listOf(x, y, width) }
+        bar.idle()
+        bar.show(keyboard, settled = true)
+        bar.rest(keyboard)
+        bar.starting()
+        val before = place()
+        RuntimeEnvironment.setQualifiers("w844dp-h390dp-land-420dpi")
+        bar.turned()
+        val turned = place()
+        assertEquals((844 * density).toInt(), turned[2])
+        assertTrue(turned[1] in 0..(390 * density).toInt())
+        // Halfway through turning back, as a phone told it.
+        RuntimeEnvironment.setQualifiers("w390dp-h844dp-port-420dpi")
+        bar.show(Rect(-315, 1494, 1117, 2803), settled = false)
+        assertEquals(before, place())
         bar.release()
     }
 
