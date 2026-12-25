@@ -3,6 +3,7 @@ package com.gregmking.soonersaid
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
 import android.graphics.Region
+import android.graphics.RegionIterator
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.IBinder
@@ -68,13 +69,24 @@ class KeyboardPicture(private val service: AccessibilityService, width: Int, hei
 /**
  * Where the keyboard is within its window. That stays the same while the window slides, or grows and shrinks with an app
  * that opens or closes. But Android tells of the two at different moments, so they are only compared when both are at rest.
+ * Each way up of the screen, and each size of the window, has a place of its own.
  */
 class Nook {
+    private val places = HashMap<Rect, HashMap<Pair<Int, Int>, Rect>>()
+    /** The size the window was last seen with, and the screen it was on. */
+    private var now: Pair<Rect, Pair<Int, Int>>? = null
+
     /** Pixels from the top left of the window. Null until it is known. */
-    var keyboard: Rect? = null
-        private set
-    private var width = 0
-    private var height = 0
+    fun keyboard(screen: Rect): Rect? {
+        val places = places[screen] ?: return null
+        val size = now?.takeIf { it.first == screen }?.second ?: return places.values.singleOrNull()
+        return places[size]
+    }
+
+    /** Another app may give the window another size. */
+    fun opening() {
+        now = null
+    }
 
     /**
      * [window] is where it is seen on the [screen], and [size] what it measures itself. [settled] means that nothing has
@@ -87,13 +99,11 @@ class Nook {
         // Only a keyboard as wide as its window shows by itself that it isn't shrunk.
         val still = whole && keyboard != null && !keyboard.isEmpty && !isSliding(keyboard, screen) && window.contains(keyboard) &&
             (settled || keyboard.width() == size.width())
-        if (still) {
-            this.keyboard = Rect(keyboard).apply { offset(-window.left, -window.top) }
-        } else if (this.keyboard == null || size.width() != width || size.height() != height) {
-            this.keyboard = if (guess) Rect(0, 0, size.width(), size.height()) else null
-        }
-        width = size.width()
-        height = size.height()
+        val place = size.width() to size.height()
+        now = Rect(screen) to place
+        val places = places.getOrPut(Rect(screen)) { HashMap() }
+        if (still) places[place] = Rect(keyboard).apply { offset(-window.left, -window.top) }
+        else if (guess && place !in places) places[place] = Rect(0, 0, size.width(), size.height())
         return still
     }
 
@@ -101,6 +111,24 @@ class Nook {
         /** A keyboard comes from below the screen, and leaves that way. */
         fun isSliding(what: Rect, screen: Rect) = what.bottom > screen.bottom
     }
+}
+
+/**
+ * Where the keyboard is, among all that its window takes taps for. Beside a keyboard that floats, that can be a strip along
+ * the bottom of the screen, or something that pops up from a key.
+ */
+fun keyboardIn(taps: Region): Rect {
+    val bands = ArrayList<Rect>()
+    val each = RegionIterator(taps)
+    val band = Rect()
+    while (each.next(band)) bands += Rect(band)
+    val main = bands.maxByOrNull { it.width().toLong() * it.height() } ?: return Rect()
+    // A region comes in bands from top to bottom. Those of the keyboard touch, and are at least as wide as the largest.
+    val found = Rect(main)
+    fun belongs(it: Rect) = it.left <= main.left && it.right >= main.right
+    for (it in bands.sortedByDescending { it.bottom }) if (it.bottom == found.top && belongs(it)) found.top = it.top
+    for (it in bands.sortedBy { it.top }) if (it.top == found.bottom && belongs(it)) found.bottom = it.bottom
+    return found
 }
 
 /** Whether the picture can be relied on to show the button. The real button covers it, after which Android calls it unseen. */
