@@ -3,13 +3,28 @@ package com.gregmking.soonersaid
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
+import androidx.core.graphics.ColorUtils
 
 enum class ButtonStyle { Signature, Matching, Quiet }
 
 /** The colors of the button, and of the bar it widens into. */
-class ButtonLook(
+data class ButtonLook(
     val button: Int, val onButton: Int, val bar: Int, val onBar: Int, val mark: Int, val end: Int, val onEnd: Int,
 ) {
+    /** On the way from this look to [other], from 0 to 1. */
+    fun mix(other: ButtonLook, part: Float): ButtonLook {
+        fun mix(from: Int, to: Int): Int {
+            // What can't be seen has no color of its own.
+            val start = if (Color.alpha(from) == 0) to and 0xFFFFFF else from
+            val stop = if (Color.alpha(to) == 0) from and 0xFFFFFF else to
+            return ColorUtils.blendARGB(start, stop, part)
+        }
+        return ButtonLook(
+            mix(button, other.button), mix(onButton, other.onButton), mix(bar, other.bar), mix(onBar, other.onBar),
+            mix(mark, other.mark), mix(end, other.end), mix(onEnd, other.onEnd),
+        )
+    }
+
     companion object {
         fun of(context: Context, style: ButtonStyle, dark: Boolean): ButtonLook {
             val blue = context.getColor(R.color.blue)

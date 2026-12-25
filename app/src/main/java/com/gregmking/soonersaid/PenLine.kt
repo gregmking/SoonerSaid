@@ -79,7 +79,15 @@ class Handwriting(private val density: Float) {
 /** Writes while someone talks, the louder the larger, and draws a plain line while they don't. */
 class PenLine(context: Context) : View(context) {
     var lineColor = 0
+        set(value) {
+            if (value != field) invalidate()
+            field = value
+        }
     var penColor = 0
+        set(value) {
+            if (value != field) invalidate()
+            field = value
+        }
 
     private enum class Stage { Waiting, Writing, Settling }
 
@@ -96,7 +104,7 @@ class PenLine(context: Context) : View(context) {
     private var drawnAt = 0L
     private var settlingSince = 0L
 
-    /** Nothing is being recorded yet, so there is nothing to see. */
+    /** Nothing is being recorded yet: the pen waits, dimmed. */
     fun clear() {
         stage = Stage.Waiting
         count = 0
@@ -129,6 +137,8 @@ class PenLine(context: Context) : View(context) {
         sizes[count++ % sizes.size] = latest
     }
 
+    private fun dimmed(color: Int) = color and 0xFFFFFF or (0x66 shl 24)
+
     private fun size(at: Double): Float {
         val place = at * 10
         val index = place.toInt()
@@ -139,8 +149,10 @@ class PenLine(context: Context) : View(context) {
     private fun sizeOf(index: Int) = if (index < 0 || index >= count || index < count - sizes.size) 0f else sizes[index % sizes.size]
 
     override fun onDraw(canvas: Canvas) {
-        if (stage == Stage.Waiting) return
         val now = SystemClock.uptimeMillis()
+        if (stage == Stage.Waiting) {
+            return writing.draw(canvas, width.toFloat(), height.toFloat(), 0, dimmed(penColor), 0.0) { 0f }
+        }
         val settling = if (stage == Stage.Settling) (now - settlingSince) / 1000f else 0f
         val still = !ValueAnimator.areAnimatorsEnabled()
         val loops = if (stage == Stage.Settling && still) 0f else 1 - (settling / 0.45f).coerceAtMost(1f)

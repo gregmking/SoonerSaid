@@ -380,7 +380,7 @@ class DictationService : AccessibilityService() {
             stopListening()
             if (current.loudest == 0f) {
                 end()
-                problem("The microphone is blocked")
+                problem("Microphone blocked")
                 return@launch
             }
             val text = try {
@@ -435,7 +435,7 @@ class DictationService : AccessibilityService() {
     }
 
     private fun explain(e: IOException?) = when ((e as? HttpError)?.code) {
-        401, 403 -> "Check your ElevenLabs key"
+        401, 403 -> "Check ElevenLabs key"
         402, 429 -> "ElevenLabs limit reached"
         null -> "No connection"
         else -> "Couldn't transcribe"
@@ -456,9 +456,9 @@ class DictationService : AccessibilityService() {
         end()
         when {
             text.isEmpty() && heard != null -> offer("Nothing left to type", "Exact words" to { typeInstead(target, null, heard) })
-            text.isEmpty() -> problem("Didn't hear anything")
+            text.isEmpty() -> problem("Nothing heard")
             typed == null -> note("Copied, ready to paste")
-            current.cutShort -> note("The microphone stopped early")
+            current.cutShort -> note("Microphone stopped early")
             current.full -> note("Stopped after ${MAX_SECONDS / 60} minutes")
             else -> {
                 bar.haptic()
@@ -466,7 +466,7 @@ class DictationService : AccessibilityService() {
                 val undo = "Undo" to { typeInstead(target, typed, null) }
                 if (typed.canUndo) offer(
                     when {
-                        byBackup -> "Groq stepped in"
+                        byBackup -> "Used Groq"
                         cleaned == null && current.cleans -> "Not cleaned up"
                         else -> null
                     },
@@ -551,7 +551,7 @@ class DictationService : AccessibilityService() {
         val text = news ?: return
         if (state != State.Idle || !bar.visible || hold?.isActive == true) return
         news = null
-        offer("Your saved dictation is ready", "Copy" to {
+        offer("Saved dictation ready", "Copy" to {
             copy(text)
             note("Copied, ready to paste")
         })
