@@ -24,6 +24,7 @@ suspend fun Call.reply(): Reply = suspendCancellableCoroutine { waiting ->
         override fun onResponse(call: Call, response: Response) {
             val result = runCatching {
                 response.use {
+                    if (it.body.source().request(1_048_577L)) throw IOException("Response too large")
                     val body = it.body.string()
                     if (!it.isSuccessful) throw HttpError(it.code, it.headers, body)
                     Reply(body, it.headers)

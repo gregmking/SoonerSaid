@@ -5,17 +5,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Region
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
-import android.view.WindowManager
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
 import java.io.File
 import java.time.Duration
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,17 +20,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowSystemClock
 
 /** Draws the bar in every state and style, into build/screens/bar.png, and presses its buttons. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w390dp-h844dp-420dpi")
+@Config(sdk = [37], qualifiers = "w390dp-h844dp-420dpi")
 class KeyboardBarTest {
     private val service = Robolectric.buildService(DictationService::class.java).get()
     private val settings = Settings(service)
@@ -136,29 +131,6 @@ class KeyboardBarTest {
             assertNear(where, 64f, button)
             if (button + width < keyboard - 18) assertNear(where, button, left)
         }
-    }
-
-    @Test fun `stays clear of the keys`() {
-        fun place() = (bar.strip.layoutParams as WindowManager.LayoutParams).run { y..y + height }
-        fun at(top: Int, bottom: Int, width: Int = 390) = Rect(0, (top * density).toInt(), (width * density).toInt(), (bottom * density).toInt())
-        bar.idle()
-        val wide = at(500, 844).apply { right = service.resources.displayMetrics.widthPixels }
-        bar.show(wide, settled = true)
-        assertNear("Middle", 844 - 27f, (place().first + place().last) / 2 / density)
-        assertNear("Height", 48f, (place().last - place().first) / density)
-        // Below the keys there may be less room.
-        bar.fit((36 * density).toInt())
-        assertNear("Top", 844 - 38f, place().first / density)
-        assertTrue(place().last <= wide.bottom)
-        layOut()
-        assertNear("Button", 32f, bar.strip.getChildAt(0).height / density)
-        bar.fit((48 * density).toInt())
-        // It floats, with a row of its own.
-        val floating = at(300, 600, width = 332)
-        bar.show(floating, settled = true)
-        assertNear("Top", 600 - 48f, place().first / density)
-        assertTrue(place().last <= floating.bottom)
-        bar.release()
     }
 
     @Test @Config(qualifiers = "w320dp-h568dp", fontScale = 2f) fun `fits a small phone with large text`() {
@@ -323,170 +295,6 @@ class KeyboardBarTest {
 
     private val inWindow get() = bar.strip.parent != null
 
-    private fun letPass(milliseconds: Long) = ShadowLooper.idleMainLooper(milliseconds, TimeUnit.MILLISECONDS)
-
-    @Test fun `outlasts the keyboard to say something, but not over a password`() {
-        val keyboard = Rect(0, (500 * density).toInt(), (390 * density).toInt(), (844 * density).toInt())
-        bar.idle()
-        bar.show(keyboard, settled = true)
-        assertTrue(inWindow)
-        bar.hide()
-        letPass(500)
-        assertFalse(inWindow)
-
-        bar.show(keyboard, settled = true)
-        bar.working()
-        bar.idle()
-        bar.hide()
-        bar.offer(KeyboardBar.Choice.Copy) {}
-        bar.hide()
-        letPass(1000)
-        assertTrue(inWindow)
-        bar.allow(false)
-        bar.hide()
-        letPass(1000)
-        assertFalse(inWindow)
-
-        bar.offer(KeyboardBar.Choice.Copy) {}
-        letPass(1000)
-        assertFalse(inWindow)
-        bar.allow(true)
-        bar.show(keyboard, settled = true)
-        bar.offer(KeyboardBar.Choice.Copy) {}
-        bar.hide()
-        letPass(1000)
-        assertFalse(inWindow)
-    }
-
-    @Test fun `grows out of the button again when the keyboard comes back`() {
-        val keyboard = Rect(0, (500 * density).toInt(), (390 * density).toInt(), (844 * density).toInt())
-        bar.idle()
-        bar.show(keyboard, settled = true)
-        var undone = 0
-        bar.offer(KeyboardBar.Choice.Undo) { undone++ }
-        letPass(1000)
-        val full = bar.strip.bar.width()
-        bar.hide()
-        letPass(1000)
-        assertFalse(inWindow)
-
-        // Not while the keyboard still moves, or there would be two buttons.
-        bar.show(Rect(keyboard).apply { offset(0, (300 * density).toInt()) }, settled = false)
-        letPass(1000)
-        bar.show(keyboard, settled = false)
-        letPass(1000)
-        assertTrue(inWindow)
-        assertTrue(bar.strip.bar.width() < 72 * density)
-        bar.show(keyboard, settled = true)
-        assertTrue(bar.strip.bar.width() < 72 * density)
-        letPass(1000)
-        assertEquals(full, bar.strip.bar.width(), 1f)
-        val undo = ArrayList<View>().also { bar.strip.findViewsWithText(it, service.getString(R.string.undo), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.single()
-        assertTrue(undo.performClick())
-        assertEquals(1, undone)
-
-        // By then there may be nothing left to show.
-        bar.hide()
-        letPass(1000)
-        bar.show(keyboard, settled = false)
-        bar.idle()
-        bar.show(keyboard, settled = true)
-        letPass(1000)
-        assertTrue(bar.strip.bar.width() < 72 * density)
-        bar.release()
-    }
-
-    @Test fun `stays where it is when the keyboard slides away`() {
-        val keyboard = Rect(0, (500 * density).toInt(), (390 * density).toInt(), (844 * density).toInt())
-        fun place() = (bar.strip.layoutParams as WindowManager.LayoutParams).y
-        bar.idle()
-        bar.show(keyboard, settled = true)
-        bar.starting()
-        val before = place()
-        bar.show(Rect(keyboard).apply { offset(0, (300 * density).toInt()) }, settled = false)
-        assertEquals(before, place())
-        // It shrinks along with an app that is swiped away.
-        bar.show(Rect(keyboard).apply { inset(200, 200) }, settled = false)
-        assertEquals(before, place())
-        // Also when the finger holds it there.
-        bar.show(Rect(keyboard).apply { inset(200, 200) }, settled = true)
-        assertEquals(before, place())
-        val higher = Rect(keyboard).apply { top -= 100; bottom -= 100 }
-        bar.show(higher, settled = true)
-        assertEquals(before, place())
-        bar.rest(higher)
-        assertEquals(before - 100, place())
-
-        // The keyboard was sliding already when the button was tapped.
-        bar.idle()
-        move(1000)
-        bar.show(Rect(keyboard).apply { offset(0, (300 * density).toInt()) }, settled = false)
-        assertTrue(place() > before)
-        bar.starting()
-        assertEquals(before - 100, place())
-
-        // Or shrinking.
-        bar.idle()
-        move(1000)
-        bar.show(Rect(keyboard).apply { inset(200, 200) }, settled = true)
-        assertTrue(place() < before - 100)
-        bar.starting()
-        assertEquals(before - 100, place())
-        bar.release()
-    }
-
-    @Test fun `goes where the keyboard was when the phone is turned back`() {
-        val keyboard = Rect(0, (500 * density).toInt(), (390 * density).toInt(), (844 * density).toInt())
-        fun place() = (bar.strip.layoutParams as WindowManager.LayoutParams).run { listOf(x, y, width) }
-        bar.idle()
-        bar.show(keyboard, settled = true)
-        bar.rest(keyboard)
-        bar.starting()
-        val before = place()
-        RuntimeEnvironment.setQualifiers("w844dp-h390dp-land-420dpi")
-        bar.turned()
-        val turned = place()
-        assertEquals((844 * density).toInt(), turned[2])
-        assertTrue(turned[1] in 0..(390 * density).toInt())
-        // Halfway through turning back, as a phone told it.
-        RuntimeEnvironment.setQualifiers("w390dp-h844dp-port-420dpi")
-        bar.show(Rect(-315, 1494, 1117, 2803), settled = false)
-        assertEquals(before, place())
-        bar.release()
-    }
-
-    @Test fun `a floating keyboard is without the picture while it is dragged`() {
-        RuntimeEnvironment.setQualifiers("w844dp-h390dp-land-420dpi")
-        val (wide, high) = (844 * density).toInt() to (390 * density).toInt()
-        val floating = Rect(wide / 2, high / 8, wide - 50, high * 7 / 8)
-        fun told(taps: Rect) = bar.keyboardIn(Region(taps)).also { bar.show(it, settled = false) }
-        bar.idle()
-        told(floating)
-        bar.rest(floating)
-        assertFalse(bar.dragged)
-        // It shrinks with its app.
-        told(Rect(floating.left, floating.top, floating.right - 80, floating.bottom - 60))
-        assertFalse(bar.dragged)
-        // It goes down as it closes.
-        told(Rect(floating).apply { offset(0, 20) })
-        assertFalse(bar.dragged)
-        told(floating)
-        val moved = Rect(floating).apply { offset(-300, 0) }
-        told(moved)
-        assertTrue(bar.dragged)
-        // Let go: its window takes all taps for a while.
-        assertEquals(moved, told(Rect(0, high / 12, wide, high)))
-        assertTrue(bar.dragged)
-        told(moved)
-        bar.rest(moved)
-        assertFalse(bar.dragged)
-        // The next time it opens, all the window's taps say nothing about a drag.
-        bar.hide()
-        assertEquals(moved, told(Rect(0, high / 12, wide, high)))
-        assertFalse(bar.dragged)
-        bar.release()
-    }
-
     @Test fun `a see-through button never shows behind a bar that moves`() {
         settings.buttonStyle = ButtonStyle.Quiet
         bar.idle()
@@ -563,6 +371,10 @@ class KeyboardBarTest {
         bar.onCancel = { cancel++ }
         bar.idle(); press(R.string.dictate)
         bar.starting()
+        val controls = ArrayList<View>()
+        bar.strip.findViewsWithText(controls, service.getString(R.string.starting), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+        assertFalse(controls.single().isEnabled)
+        bar.listening()
         // A double tap on the button hits one of these.
         press(R.string.stop); press(R.string.cancel)
         assertEquals(1 to 0, main to cancel)

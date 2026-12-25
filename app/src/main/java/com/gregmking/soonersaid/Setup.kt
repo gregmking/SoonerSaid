@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,13 +52,17 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,13 +90,13 @@ fun Welcome(next: () -> Unit) {
                 Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(24.dp),
                 Arrangement.spacedBy(18.dp),
             ) {
-                Title("Sooner Said", size = 72)
+                Title(stringResource(R.string.app_name), size = 72)
                 Text(
-                    "Talk, and it types what you said, in your own words. It works with the keyboard you already use.",
+                    stringResource(R.string.welcome_text),
                     fontSize = 20.sp, lineHeight = 28.sp,
                 )
                 Spacer(Modifier.height(4.dp))
-                BigButton("Set up", color = Pink, onColor = Ink, onClick = next)
+                BigButton(stringResource(R.string.setup_start), color = Pink, onColor = Ink, onClick = next)
             }
         }
     }
@@ -108,9 +113,9 @@ fun AllowMicrophone(allowed: Boolean, next: () -> Unit) {
     }
     Page(Pink, Ink, foot = {
         when {
-            allowed -> BigButton("Continue", onClick = next)
-            refused -> BigButton("Allow it in Android’s settings") { context.openAppInfo() }
-            else -> BigButton("Allow microphone") { ask.launch(Manifest.permission.RECORD_AUDIO) }
+            allowed -> BigButton(stringResource(R.string.next_step), onClick = next)
+            refused -> BigButton(stringResource(R.string.grant_settings)) { context.openAppInfo() }
+            else -> BigButton(stringResource(R.string.grant_audio)) { ask.launch(Manifest.permission.RECORD_AUDIO) }
         }
     }) {
         Progress(1, Blue, Color.White)
@@ -119,9 +124,9 @@ fun AllowMicrophone(allowed: Boolean, next: () -> Unit) {
             Glyph(R.drawable.ic_mic, Ink, Modifier.padding(top = 16.dp).size(136.dp))
             Quote(false, 64.dp, Blue)
         }
-        Title("Allow the microphone")
+        Title(stringResource(R.string.audio_title))
         Spacer(Modifier.height(16.dp))
-        Text("Sooner Said records only between the two quote marks: from when you tap the first until you tap the second.")
+        Text(stringResource(R.string.audio_detail))
     }
 }
 
@@ -138,23 +143,23 @@ fun AddButton(settingUp: Boolean, look: ButtonLook, blocked: () -> Unit, skip: (
                 KeyboardEnd(dark = false, Modifier.clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))) { ButtonPicture(look, dark = false) }
             }
             Column(Modifier.padding(24.dp), Arrangement.spacedBy(12.dp)) {
-                Title("Add the button to your keyboard", size = 34)
-                Text("Android calls this an accessibility service. Find Sooner Said in the list and switch it on.")
+                Title(stringResource(R.string.keyboard_title), size = 34)
+                Text(stringResource(R.string.keyboard_instructions))
                 Column {
-                    Point("It can", "show its button, read the text next to the cursor and type what you say.")
+                    Point(stringResource(R.string.permission_intent), stringResource(R.string.permission_detail))
                     Point(
-                        "While you dictate,",
-                        "your voice goes to ElevenLabs, or to Groq if that fails. What you said goes to Groq, with a little of the text around the cursor.",
+                        stringResource(R.string.sharing_title),
+                        stringResource(R.string.sharing_detail),
                     )
-                    Point("Password fields", "are never read.")
+                    Point(stringResource(R.string.private_title), stringResource(R.string.private_detail))
                 }
             }
         }
         Column(Modifier.safeBottom().padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 8.dp)) {
-            BigButton("Agree and open settings") { context.startActivity(Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            BigButton(stringResource(R.string.agree)) { context.startActivity(Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
             FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                QuietLink("Not now", onClick = skip)
-                QuietLink("Android blocked it", onClick = blocked)
+                QuietLink(stringResource(R.string.later), onClick = skip)
+                QuietLink(stringResource(R.string.blocked), onClick = blocked)
             }
         }
     }
@@ -176,18 +181,18 @@ private fun Point(start: String, rest: String) {
 fun Blocked(settingUp: Boolean, back: () -> Unit) {
     val context = LocalContext.current
     Page(Pink, Ink, foot = {
-        BigButton("Open App info") { context.openAppInfo() }
-        QuietLink("Back", Modifier.fillMaxWidth(), Blue, back)
+        BigButton(stringResource(R.string.app_info)) { context.openAppInfo() }
+        QuietLink(stringResource(R.string.back), Modifier.fillMaxWidth(), Blue, back)
     }) {
         if (settingUp) Progress(2, Blue, Color.White)
         Spacer(Modifier.height(44.dp))
-        Title("If Android blocked it")
+        Title(stringResource(R.string.blocked_title))
         Spacer(Modifier.height(16.dp))
-        Text("Android restricts this setting for apps that didn’t come from an app store. You can allow it once.")
+        Text(stringResource(R.string.blocked_body))
         Spacer(Modifier.height(28.dp))
         listOf(
-            "Open Sooner Said’s App info page.", "Tap ⋮ at the top right.", "Choose “Allow restricted settings”.",
-            "Come back and switch the button on.",
+            stringResource(R.string.blocked_info), stringResource(R.string.blocked_menu), stringResource(R.string.blocked_allow),
+            stringResource(R.string.blocked_return),
         ).forEachIndexed { index, step ->
             HorizontalDivider(thickness = 1.5.dp, color = Color(0xFFF2A3BF))
             Row(Modifier.padding(vertical = 15.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
@@ -202,12 +207,12 @@ fun Blocked(settingUp: Boolean, back: () -> Unit) {
 fun Accounts(settings: Settings, next: () -> Unit) {
     var ready by remember { mutableStateOf(settings.elevenLabsKey.isNotEmpty()) }
     val p = palette
-    Page(p.ground, p.ink, foot = { if (ready) BigButton("Continue", onClick = next) else QuietLink("Not now", Modifier.fillMaxWidth(), onClick = next) }) {
+    Page(p.ground, p.ink, foot = { if (ready) BigButton(stringResource(R.string.next_step), onClick = next) else QuietLink(stringResource(R.string.later), Modifier.fillMaxWidth(), onClick = next) }) {
         Progress(3, if (p.ground == Color.White) Blue else p.accent, p.line)
         Spacer(Modifier.height(36.dp))
-        Title("Connect your accounts")
+        Title(stringResource(R.string.accounts_title))
         Spacer(Modifier.height(14.dp))
-        Text("Sooner Said uses your own keys. They stay on this phone and are left out of backups.")
+        Text(stringResource(R.string.accounts_detail))
         Spacer(Modifier.height(24.dp))
         Keys(settings) { ready = it }
     }
@@ -216,74 +221,135 @@ fun Accounts(settings: Settings, next: () -> Unit) {
 @Composable
 fun Keys(settings: Settings, onReady: (Boolean) -> Unit = {}) = Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
     val links = LocalUriHandler.current
-    Entry(settings.elevenLabsKey, "ElevenLabs key", "Required. Turns your speech into text.", KeyCheck.elevenLabs) {
+    Credential(settings.elevenLabsKey, stringResource(R.string.eleven_label), stringResource(R.string.eleven_help), KeyCheck.elevenLabs) {
         settings.elevenLabsKey = it
-        onReady(it.isNotBlank())
+        val saved = settings.elevenLabsKey == it
+        onReady(settings.elevenLabsKey.isNotBlank())
+        saved
     }
-    Entry(settings.groqKey, "Groq key", "Recommended. Cleans up what you said, and transcribes when ElevenLabs can’t.", KeyCheck.groq) {
+    Credential(settings.groqKey, stringResource(R.string.groq_label), stringResource(R.string.groq_help), KeyCheck.groq) {
         settings.groqKey = it
+        settings.groqKey == it
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        QuietLink("Get an ElevenLabs key") { links.openUri("https://elevenlabs.io/app/settings/api-keys") }
-        QuietLink("Get a Groq key") { links.openUri("https://console.groq.com/keys") }
+        QuietLink(stringResource(R.string.eleven_get)) { links.openUri("https://elevenlabs.io/app/settings/api-keys") }
+        QuietLink(stringResource(R.string.groq_get)) { links.openUri("https://console.groq.com/keys") }
     }
 }
 
 @Composable
-fun Entry(initial: String, label: String, help: String, check: KeyCheck? = null, lines: Int = 1, onChange: (String) -> Unit) {
-    var value by remember { mutableStateOf(initial) }
-    val p = palette
-    val secret = check != null
-    // A key is tried out once it stops changing.
-    var answer by remember { mutableStateOf<KeyCheck.Answer?>(null) }
-    if (check != null) LaunchedEffect(value) {
-        answer = null
+private fun Credential(initial: String, label: String, help: String, check: KeyCheck, onChange: (String) -> Boolean) {
+    // Never put API keys in the activity saved-state bundle.
+    val resources = LocalResources.current
+    val state = remember { TextFieldState(initial) }
+    var saved by remember { mutableStateOf(initial.isNotEmpty()) }
+    val value = state.text.toString().trim()
+    var status by remember { mutableStateOf(help) }
+    var invalid by remember { mutableStateOf(false) }
+    /** Typed, and not known to be good or bad yet. */
+    var unchecked by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(check) {
+        onDispose { unchecked?.let { key -> check.finish(key) { onChange(it) } } }
+    }
+    LaunchedEffect(value, help) {
+        invalid = false
+        unchecked = value.takeIf { validKey(it) && it != initial }
+        status = help
+        if (value.isEmpty()) return@LaunchedEffect
+        if (!validKey(value)) {
+            invalid = true
+            status = resources.getString(R.string.key_format)
+            return@LaunchedEffect
+        }
         delay(700)
-        if (value.isNotBlank()) answer = check.ask(value.trim())
+        status = resources.getString(R.string.key_check)
+        val answer = check.ask(value)
+        unchecked = null
+        status = when (answer) {
+            KeyCheck.Answer.Works -> {
+                if (onChange(value)) {
+                    saved = true
+                    resources.getString(R.string.key_verified)
+                } else {
+                    invalid = true
+                    resources.getString(R.string.key_storage_error)
+                }
+            }
+            KeyCheck.Answer.Refused -> {
+                invalid = true
+                resources.getString(R.string.key_refused, check.service)
+            }
+            KeyCheck.Answer.NoSpeech -> {
+                invalid = true
+                resources.getString(R.string.key_scope)
+            }
+            null -> resources.getString(R.string.key_unknown)
+        }
     }
-    val status = when (answer) {
-        KeyCheck.Answer.Works -> "This key works."
-        KeyCheck.Answer.Refused -> "${check?.service} doesn’t accept this key."
-        KeyCheck.Answer.NoSpeech -> "This key isn’t allowed to turn speech into text. Turn on Speech to Text for it at ${check?.service}."
-        null -> help
+    OutlinedSecureTextField(
+        state, Modifier.fillMaxWidth(), label = { Text(label) }, supportingText = { Text(status) },
+        isError = invalid, textObfuscationMode = TextObfuscationMode.Hidden,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+    )
+    if (value.isNotEmpty() || saved) QuietLink(stringResource(R.string.key_remove)) {
+        if (onChange("")) {
+            saved = false
+            state.edit { replace(0, length, "") }
+        } else {
+            invalid = true
+            status = resources.getString(R.string.key_remove_error)
+        }
     }
+}
+
+@Composable
+fun Entry(initial: String, label: String, help: String, lines: Int = 1, onChange: (String) -> Unit) {
+    var value by remember { mutableStateOf(initial) }
     OutlinedTextField(
         value, { value = it; onChange(it) }, Modifier.fillMaxWidth(),
-        label = { Text(label) }, supportingText = { Text(status) }, isError = answer == KeyCheck.Answer.Refused || answer == KeyCheck.Answer.NoSpeech, singleLine = lines == 1, minLines = lines,
+        label = { Text(label) }, supportingText = { Text(help) }, singleLine = lines == 1, minLines = lines,
         textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(14.dp),
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = if (secret) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,
-        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = p.field, unfocusedContainerColor = p.field),
+        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = palette.field, unfocusedContainerColor = palette.field),
     )
 }
 
 @Composable
-fun TryIt(settingUp: Boolean, done: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
+fun TryIt(settingUp: Boolean, connected: Boolean, done: () -> Unit) {
+    val context = LocalContext.current
+    // Android needs a moment to start the service.
+    var lost by remember { mutableStateOf(false) }
+    LaunchedEffect(connected) {
+        if (!connected) delay(2_000)
+        lost = !connected
+    }
+    val text = rememberTextFieldState()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val size = MaterialTheme.typography.bodyLarge.copy(color = Ink, fontSize = 20.sp, lineHeight = 28.sp)
     Page(Blue, Color.White, foot = {
-        if (text.isEmpty()) QuietLink(if (settingUp) "Skip" else "Back", Modifier.fillMaxWidth(), Color.White, done)
-        else BigButton("Done", color = Pink, onColor = Ink, onClick = done)
+        if (lost) BigButton(stringResource(R.string.open_settings), color = Pink, onColor = Ink) {
+            context.startActivity(Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        if (text.text.isEmpty()) QuietLink(if (settingUp) stringResource(R.string.skip) else stringResource(R.string.back), Modifier.fillMaxWidth(), Color.White, done)
+        else BigButton(stringResource(R.string.done), color = Pink, onColor = Ink, onClick = done)
     }) {
         if (settingUp) Progress(4, Pink, Color(0xFF6473FF))
         Spacer(Modifier.height(32.dp))
-        Title("Say something")
+        Title(stringResource(R.string.try_title))
         Spacer(Modifier.height(22.dp))
         BasicTextField(
-            text, { text = it }, Modifier.fillMaxWidth().focusRequester(focus), textStyle = size, cursorBrush = SolidColor(Blue),
-            decorationBox = { field ->
+            text, Modifier.fillMaxWidth().focusRequester(focus), textStyle = size, cursorBrush = SolidColor(Blue),
+            decorator = { field ->
                 Box(Modifier.background(Color.White, RoundedCornerShape(22.dp)).padding(20.dp).heightIn(min = 112.dp).fillMaxWidth()) {
-                    if (text.isEmpty()) Text(
-                        "Tap the quote mark on your keyboard, talk, then tap the closing one.", style = size.copy(color = Color(0xFF555A70)),
+                    if (text.text.isEmpty()) Text(
+                        stringResource(R.string.try_help), style = size.copy(color = Color(0xFF555A70)),
                     )
                     field()
                 }
             },
         )
         Spacer(Modifier.height(14.dp))
-        Text("Hold the button to move it.", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(if (lost) R.string.service_disconnected_info else R.string.try_position), color = Color.White, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

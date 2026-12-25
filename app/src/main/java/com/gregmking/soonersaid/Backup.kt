@@ -5,10 +5,8 @@ import java.io.InterruptedIOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -34,8 +32,9 @@ suspend fun transcribe(speech: Speech, backup: GroqSpeech?, recording: Recording
 /** Whisper on Groq, with the key that is there for cleaning up. */
 class GroqSpeech(private val apiKey: String, private val base: String = "https://api.groq.com/openai/v1") {
     suspend fun transcribe(speech: Speech, recording: Recording, settled: Settled): String {
-        val pcm = recording.slice(settled.upTo)
-        if (pcm.size < BYTES_PER_SECOND / 10) return settled.text
+        val length = recording.size - settled.upTo
+        val pcm = recording.body(settled.upTo, wav = true)
+        if (length < BYTES_PER_SECOND / 10) return settled.text
         val language = speech.languages.singleOrNull()
         val reply = try {
             ask(speech, pcm, language)
@@ -51,7 +50,7 @@ class GroqSpeech(private val apiKey: String, private val base: String = "https:/
         }
     }
 
-    private suspend fun ask(speech: Speech, pcm: ByteArray, language: String?): Reply {
+    private suspend fun ask(speech: Speech, pcm: okhttp3.RequestBody, language: String?): Reply {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("model", "whisper-large-v3-turbo")
             .addFormDataPart("response_format", "verbose_json")
@@ -62,10 +61,10 @@ class GroqSpeech(private val apiKey: String, private val base: String = "https:/
                 val terms = speech.terms.joinToString(", ").take(500)
                 if (terms.isNotEmpty()) addFormDataPart("prompt", terms)
             }
-            .addFormDataPart("file", "take.wav", wav(pcm).toRequestBody("audio/wav".toMediaType()))
+            .addFormDataPart("file", "take.wav", pcm)
             .build()
         val request = Request.Builder().url("$base/audio/transcriptions").header("Authorization", "Bearer $apiKey").post(body).build()
-        val http = speech.http.newBuilder().callTimeout(15_000L + pcm.size / 100, TimeUnit.MILLISECONDS).build()
+        val http = speech.http.newBuilder().callTimeout(15_000L + pcm.contentLength() / 100, TimeUnit.MILLISECONDS).build()
         return http.newCall(request).reply()
     }
 
@@ -79,7 +78,7 @@ class GroqSpeech(private val apiKey: String, private val base: String = "https:/
 }
 
 /** Sound as it is recorded, with the header that makes it a file others can read. */
-fun wav(pcm: ByteArray): ByteArray = ByteBuffer.allocate(44 + pcm.size).order(ByteOrder.LITTLE_ENDIAN)
-    .put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVEfmt ".toByteArray()).putInt(16)
+internal fun wavHeader(size: Int): ByteArray = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+    .put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16)
     .putShort(1).putShort(1).putInt(SAMPLE_RATE).putInt(BYTES_PER_SECOND).putShort(2).putShort(16)
-    .put("data".toByteArray()).putInt(pcm.size).put(pcm).array()
+    .put("data".toByteArray()).putInt(size).array()

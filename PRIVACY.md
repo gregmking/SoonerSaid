@@ -1,6 +1,6 @@
 # Sooner Said privacy policy
 
-Effective December 24, 2026.
+Effective December 25, 2026.
 
 Sooner Said has no accounts, no ads, no analytics and no crash reporting. The developer receives no data from it.
 
@@ -8,14 +8,13 @@ Sooner Said has no accounts, no ads, no analytics and no crash reporting. The de
 
 Your API keys, settings, list of names and terms, a count of the seconds you dictated this month, what the services last
 said about your plan and what is left of it, and what kind of thing went wrong with your last dictation, if anything,
-are kept in the app's private storage. So are your last ten dictations as they were typed, so that you can copy them
-again. You can clear them under "Recent dictations". What you dictate where an app asks keyboards not to remember, such
-as in a private browser tab, isn't added to them, unless it could only be sent later. All of this is left out of
+are kept in the app's private storage. The last ten results and their original transcripts are stored for recovery. API keys, newly saved recordings and recent results use Android Keystore-backed encryption. Earlier recordings remain in app-private storage until processed or deleted. You can clear them under "Recent dictations". What you dictate where an app asks keyboards not to remember, such
+as in a private browser tab, is excluded from history and offline audio storage. All of this is left out of
 Android's backups and transfers to a new phone.
 
 Recordings are held in memory only while a dictation is being handled, or for a few seconds after you cancel one, so that
 you can undo that. One that couldn't be sent is saved in the app's private storage. It is sent when there is a connection
-again, and deleted as soon as it goes through or you delete it under "Recent dictations".
+again, and removed after successful processing or when you delete it under "Recent dictations". Pending recordings are removed after seven days, the next time the app starts or tries to send them. Canceling cannot recall audio or partial transcripts already transmitted.
 
 The app writes how long each dictation took, and any errors, to Android's system log. It never logs what you said.
 
@@ -42,8 +41,7 @@ up to their terms and your account settings with them.
 
 Android calls Sooner Said's keyboard button an accessibility service. The app uses it to see when a keyboard is open, show
 the button on it, read the text next to the cursor so that what you say fits in, and type what you said.
-Password fields are never read, and the button is hidden there. If a text field goes away before your words are ready, they
-are copied to the clipboard so you can paste them.
+The button is hidden in fields marked as passwords. An app may label a field incorrectly. Exclude apps by package name under Language and accounts. Turning off nearby text sharing keeps surrounding text and field metadata out of provider requests. The app may still compare nearby and selected text locally to avoid inserting into the wrong field. Clipboard writes require an explicit tap.
 
 ## Changes and questions
 

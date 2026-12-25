@@ -11,8 +11,18 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [37])
 class SenseTest {
+    @Test fun `production fidelity guard accepts the reference dictations`() {
+        val examples = JSONArray(File("../tools/cases.json").readText())
+        val failures = mutableListOf<String>()
+        for (index in 0 until examples.length()) examples.getJSONObject(index).run {
+            val answer = if (has("example")) getString("example") else getJSONArray("want").getString(0)
+            if (!Fidelity.preserves(getString("transcript"), answer, optString("words").split(","))) failures.add(getString("name"))
+        }
+        assertEquals(emptyList<String>(), failures)
+    }
+
     /** tools/evaluate.py is held to the same list. */
     @Test fun `answers are judged as in the list`() {
         val checks = JSONArray(File("../tools/checks.json").readText())

@@ -26,7 +26,9 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
       - name: Test and build
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+        run: ./gradlew --no-build-cache :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+      - name: Compare keyboard and setup renders
+        run: java tools/VerifyScreens.java
       - name: Keep the drawn screens and test report
         if: always()
         uses: actions/upload-artifact@v7

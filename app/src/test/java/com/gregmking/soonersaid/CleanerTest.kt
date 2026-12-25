@@ -21,7 +21,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [37])
 class CleanerTest {
     private val server = MockWebServer()
     private var time = 0L
@@ -34,7 +34,7 @@ class CleanerTest {
     @After fun stop() = server.close()
 
     private fun answer(text: String, vararg headers: Pair<String, String>) {
-        val body = JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", text))))
+        val body = JSONObject().put("choices", JSONArray().put(JSONObject().put("finish_reason", "stop").put("message", JSONObject().put("content", text))))
         server.enqueue(MockResponse.Builder().body(body.toString()).apply { headers.forEach { (name, value) -> addHeader(name, value) } }.build())
     }
 
@@ -53,6 +53,13 @@ class CleanerTest {
             "<words>Siobhan</words>\n<field>com.app, one line</field>\n<before>We should </before>\n<after> today</after>\n<transcript>Buy milk.</transcript>\n\nWrite down the transcript: their own words, cleaned up.",
             messages.getJSONObject(1).getString("content"),
         )
+    }
+
+    @Test fun `an escaped answer is put right, unless that was dictated`() {
+        answer("AT&amp;T and Q&amp;A are fine.")
+        assertEquals("AT&T and Q&A are fine.", clean("AT&T and Q&A are fine"))
+        answer("Write &amp; there.")
+        assertEquals("Write &amp; there.", clean("write &amp; there"))
     }
 
     @Test fun `remembers which key was refused, until it works`() {

@@ -46,6 +46,7 @@ fun App(elevenLabs: String = ELEVENLABS) {
     var settingUp by rememberSaveable { mutableStateOf(!settings.setUp) }
     var screen by rememberSaveable { mutableStateOf(if (settingUp) Screen.Welcome else Screen.Home) }
     var micAllowed by remember { mutableStateOf(context.micAllowed()) }
+    val connected by DictationService.connected.collectAsState()
     var buttonOn by remember { mutableStateOf(context.buttonOn()) }
 
     /** In setup, on to the next thing that isn't done yet. Afterwards these screens are visits from the main one. */
@@ -80,7 +81,7 @@ fun App(elevenLabs: String = ELEVENLABS) {
     LifecycleResumeEffect(Unit) {
         micAllowed = context.micAllowed()
         buttonOn = context.buttonOn()
-        if (buttonOn && (screen == Screen.Button || screen == Screen.Blocked) || micAllowed && screen == Screen.Microphone) next()
+        if (buttonOn && (settingUp || connected) && (screen == Screen.Button || screen == Screen.Blocked) || micAllowed && screen == Screen.Microphone) next()
         onPauseOrDispose {}
     }
     // ElevenLabs is only asked while the numbers are on screen. Groq's come with each dictation, so changes are listened for.
@@ -106,10 +107,11 @@ fun App(elevenLabs: String = ELEVENLABS) {
         Screen.Button -> AddButton(settingUp, ButtonLook.of(context, settings.buttonStyle, dark = false), { screen = Screen.Blocked }, ::next)
         Screen.Blocked -> Blocked(settingUp, ::back)
         Screen.Accounts -> Accounts(settings, ::next)
-        Screen.Try -> TryIt(settingUp, ::next)
+        Screen.Try -> TryIt(settingUp, connected, ::next)
         Screen.Home -> {
             val hitch = when {
                 !buttonOn -> Hitch.Button
+                !connected -> Hitch.Disconnected
                 !micAllowed -> Hitch.Microphone
                 settings.elevenLabsKey.isEmpty() -> Hitch.Key
                 else -> null

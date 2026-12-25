@@ -3,6 +3,8 @@ package com.gregmking.soonersaid
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.LocaleList
+import android.util.Base64
+import java.io.IOException
 import androidx.core.content.edit
 import java.time.YearMonth
 import kotlinx.coroutines.channels.awaitClose
@@ -11,22 +13,60 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 
 /** Kept in the app's private storage and left out of backups (allowBackup is off), since it holds the API keys. */
-class Settings(context: Context) {
+class Settings(private val context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    private val vault = Vault.of(context)
+    private val keys = mutableMapOf<String, Pair<String, String>>()
+
+    @Synchronized
+    private fun key(name: String): String {
+        val encrypted = prefs.getString("protected_$name", null)
+        if (encrypted == null) {
+            val old = prefs.getString(name, null)?.takeIf(::validKey) ?: return ""
+            store(name, old) {}
+            return old
+        }
+        keys[name]?.takeIf { it.first == encrypted }?.let { return it.second }
+        return try {
+            val value = vault.decrypt(Base64.decode(encrypted, Base64.NO_WRAP), name).decodeToString()
+            keys[name] = encrypted to value
+            value.takeIf(::validKey).orEmpty()
+        } catch (_: IOException) {
+            ""
+        } catch (_: IllegalArgumentException) {
+            ""
+        }
+    }
+
+    @Synchronized
+    private fun store(name: String, value: String, reset: SharedPreferences.Editor.() -> Unit) {
+        val encrypted = try {
+            if (value.isBlank()) null else Base64.encodeToString(vault.encrypt(value.trim().toByteArray(), name), Base64.NO_WRAP)
+        } catch (_: IOException) {
+            return
+        }
+        keys.remove(name)
+        prefs.edit {
+            remove(name)
+            putString("protected_$name", encrypted)
+            reset()
+        }
+    }
+
     var elevenLabsKey: String
-        get() = prefs.getString("elevenlabs_key", null).orEmpty()
+        get() = key("elevenlabs_key")
         set(value) {
             if (value.trim() == elevenLabsKey) return
             // What is known about the account goes with its key.
-            prefs.edit { putString("elevenlabs_key", value.trim()); remove("credits"); remove("no_credits"); remove("credits_wait"); remove("trouble") }
+            store("elevenlabs_key", value) { remove("credits"); remove("no_credits"); remove("credits_wait"); remove("trouble") }
         }
 
     var groqKey: String
-        get() = prefs.getString("groq_key", null).orEmpty()
+        get() = key("groq_key")
         set(value) {
             if (value.trim() == groqKey) return
-            prefs.edit { putString("groq_key", value.trim()); Cleaner.MODELS.forEach { remove("requests $it") }; remove("trouble") }
+            store("groq_key", value) { Cleaner.MODELS.forEach { remove("requests $it") }; remove("trouble") }
         }
 
     /** What went wrong with the last dictation, if anything. */
@@ -74,6 +114,22 @@ class Settings(context: Context) {
         get() = language?.let { listOf(it).filter(String::isNotEmpty) }
             ?: Languages.ofPhone(LocaleList.getDefault().run { List(size(), ::get) })
 
+    var shareContext: Boolean
+        get() = prefs.getBoolean("share_context", true)
+        set(value) = prefs.edit { putBoolean("share_context", value) }
+
+    var excludedApps: String
+        get() = prefs.getString("excluded_apps", "").orEmpty()
+        set(value) = prefs.edit { putString("excluded_apps", value) }
+
+    fun excludes(name: String) = excludedApps.lineSequence().any { it.trim() == name }
+
+    private val positionKey get() = "button_position_${context.resources.configuration.orientation}"
+
+    var buttonPosition: Float
+        get() = prefs.getFloat(positionKey, 0f).coerceIn(0f, 1f)
+        set(value) = prefs.edit { putFloat(positionKey, value.coerceIn(0f, 1f)) }
+
     var buttonStyle: ButtonStyle
         get() = ButtonStyle.entries.find { it.name == prefs.getString("button_style", null) } ?: ButtonStyle.Signature
         set(value) = prefs.edit { putString("button_style", value.name) }
@@ -99,8 +155,16 @@ class Settings(context: Context) {
     val secondsThisMonth: Int
         get() = if (prefs.getString("month", null) == YearMonth.now().toString()) prefs.getInt("month_seconds", 0) else 0
 
-    fun addSeconds(seconds: Int) {
-        val total = secondsThisMonth + seconds
-        prefs.edit { putString("month", YearMonth.now().toString()); putInt("month_seconds", total) }
+    fun addSamples(samples: Int) {
+        val month = YearMonth.now().toString()
+        val remainder = if (prefs.getString("month", null) == month) prefs.getInt("samples", 0) else 0
+        val total = secondsThisMonth + (samples + remainder) / SAMPLE_RATE
+        prefs.edit {
+            putString("month", month)
+            putInt("month_seconds", total)
+            putInt("samples", (samples + remainder) % SAMPLE_RATE)
+        }
     }
 }
+
+internal fun validKey(key: String) = key.length in 1..512 && key.all { it.code in 33..126 }

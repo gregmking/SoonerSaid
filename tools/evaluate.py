@@ -14,23 +14,24 @@ they are punctuated and laid out: most dictation is like that. "takes_back" says
 the app needs a second opinion.
 --check asks no model: it only looks whether the cases and the check make sense themselves.
 """
+import html
 import argparse, json, os, pathlib, re, sys, time, unicodedata, urllib.error, urllib.request
 from collections import Counter
 from functools import lru_cache
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PROMPT = (ROOT / "app/src/main/assets/cleanup.txt").read_text().strip()
+PROMPT = (ROOT / "app/src/main/assets/cleanup.txt").read_text(encoding="utf-8").strip()
 
 
 def message(case):
     """The same message Cleaner sends."""
     parts = [(tag, case.get(tag, "")) for tag in ("words", "field", "before", "after", "transcript")]
-    return "\n".join(f"<{tag}>{text}</{tag}>" for tag, text in parts if text.strip()) + "\n\nWrite down the transcript: their own words, cleaned up."
+    return "\n".join(f"<{tag}>{html.escape(text, quote=False)}</{tag}>" for tag, text in parts if text.strip()) + "\n\nWrite down the transcript: their own words, cleaned up."
 
 
 def ask(case, model):
     body = {
-        "model": model, "temperature": 0,
+        "model": model, "temperature": 0, "include_reasoning": False,
         "reasoning_effort": "low" if model.endswith("-20b") else "medium", "max_completion_tokens": 2048 + len(case["transcript"]),
         "messages": [{"role": "system", "content": PROMPT}, {"role": "user", "content": message(case)}],
     }
@@ -39,10 +40,12 @@ def ask(case, model):
         {"Authorization": f"Bearer {os.environ.get('GROQ_API_KEY', '')}", "Content-Type": "application/json", "User-Agent": "evaluate"},
     )
     started = time.time()
-    with urllib.request.urlopen(request, timeout=30) as reply:
+    with urllib.request.urlopen(request, timeout=3 + 0.002 * len(case["transcript"])) as reply:
         answer = json.load(reply)
+    if answer["choices"][0].get("finish_reason") != "stop":
+        raise ValueError("Incomplete provider response")
     text = answer["choices"][0]["message"]["content"].translate({0x202F: " ", 0xA0: " ", 0x2011: "-"})
-    return text.strip(), answer["usage"], time.time() - started
+    return text.strip(" "), answer["usage"], time.time() - started
 
 
 def passes(case, text):
@@ -165,7 +168,7 @@ def terms(case):
 
 def check_lists(cases):
     wrong = []
-    for c in json.loads((ROOT / "tools/checks.json").read_text()):
+    for c in json.loads((ROOT / "tools/checks.json").read_text(encoding="utf-8")):
         verdict = check(c["said"], c["cleaned"], c.get("terms", []))
         if verdict != c["verdict"]:
             wrong.append(f"{verdict}, not {c['verdict']}: {c['said']} -> {c['cleaned']}")
@@ -190,7 +193,11 @@ def main():
     options.add_argument("--pause", type=float, default=6.2, help="seconds from one request to the next")
     options.add_argument("names", nargs="*")
     options = options.parse_args()
-    cases = [c for c in json.loads((ROOT / "tools/cases.json").read_text()) if not options.names or any(n in c["name"] for n in options.names)]
+    cases = [c for c in json.loads((ROOT / "tools/cases.json").read_text(encoding="utf-8")) if not options.names or any(n in c["name"] for n in options.names)]
+    if not cases:
+        options.error("No matching cases")
+    if not options.check and not os.environ.get("GROQ_API_KEY"):
+        options.error("Provide GROQ_API_KEY for live evaluation or use --check")
     if options.check:
         check_lists(cases)
     good, times = 0, []
@@ -202,7 +209,7 @@ def main():
             if verdict == DOUBTFUL and agree(text, ask(case, options.backup)[0]):
                 verdict = "agreed"
         except urllib.error.HTTPError as e:
-            print(f"FAILED  {case['name']}: HTTP {e.code} {e.read()[:200]}")
+            print(f"FAILED  {case['name']}: HTTP {e.code}")
         else:
             ok = passes(case, text) and verdict in (FINE, "agreed")
             good += ok
@@ -215,5 +222,7 @@ def main():
             time.sleep(max(0, options.pause - (time.time() - started)))
     print(f"{good} of {len(cases)}" + (f", median {sorted(times)[len(times) // 2] * 1000:.0f} ms" if times else ""))
 
+    sys.exit(good != len(cases))
 
-main()
+if __name__ == "__main__":
+    main()

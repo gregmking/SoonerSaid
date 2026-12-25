@@ -29,8 +29,9 @@ import org.robolectric.annotation.Config
 
 /** Against a stand-in for the service that keeps to its documented protocol. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [37])
 class LiveTranscriberTest {
+    private val vault = Vault { javax.crypto.KeyGenerator.getInstance("AES").generateKey() }
     private val server = MockWebServer()
     private val scope = CoroutineScope(Dispatchers.Default)
     private val connections = CopyOnWriteArrayList<Connection>()
@@ -255,10 +256,61 @@ class LiveTranscriberTest {
         assertEquals("See you then. Bye.", live.finish())
     }
 
+    /** "See you then." is settled in a pause. What the service would make of anything after that is "Yeah." */
+    private fun settleFirst() {
+        answers = { n -> committed(n - 1, if (n == 1) "See you then." else "Yeah.") }
+        live.open()
+        speak(20)
+        speak(3, level = 0.002f)
+        until("it is connected") { connections.isNotEmpty() && connections[0].audio.size() == recording.size }
+        connections[0].socket.send(partial("See you then", 0.95).toString())
+        until("it is shown") { texts.isNotEmpty() }
+        speak(1, level = 0.002f)
+        until("it is settled") { live.settled.text == "See you then." }
+    }
+
+    @Test fun `a faint noise after the last word is not made into one`() = runBlocking {
+        settleFirst()
+        for (level in listOf(0.004f, 0.0025f, 0.0035f, 0.0055f, 0.0085f, 0.0065f, 0.008f)) speak(1, level) // as measured on a phone
+        speak(1, level = 0.02f) // the tap
+        assertEquals("See you then.", live.finish())
+        assertEquals(1, connections[0].commits.size)
+        // Nor when the recording is sent again.
+        assertEquals(Settled("See you then.", recording.size), live.done)
+    }
+
+    @Test fun `a short last word right before the tap is kept`() = runBlocking {
+        settleFirst()
+        speak(3, level = 0.002f)
+        speak(1, level = 0.05f)
+        assertEquals("See you then. Yeah.", live.finish())
+    }
+
+    @Test fun `a last word the service heard is kept, however soft`() = runBlocking {
+        settleFirst()
+        speak(5, level = 0.003f)
+        connections[0].socket.send(partial("Yeah", 0.5).toString())
+        until("it is shown") { texts.last() == "See you then. Yeah" }
+        assertTrue(live.done.upTo < recording.size)
+        assertEquals("See you then. Yeah.", live.finish())
+    }
+
+    @Test(timeout = 60_000) fun `nothing is made of a long silence`() = runBlocking {
+        settleFirst()
+        speak(300, level = 0.002f)
+        until("it is settled") { live.settled.upTo == recording.size }
+        assertEquals("See you then.", live.finish())
+    }
+
     @Test fun `text so far is shown with what is settled`() {
         live.open()
-        speak(2)
-        until("it is connected") { connections.isNotEmpty() && connections[0].audio.size() > 0 }
+        speak(20)
+        speak(3, 0f)
+        until("it is connected") { connections.isNotEmpty() && connections[0].audio.size() == recording.size }
+        connections[0].socket.send(partial("One", 0.95).toString())
+        until("partial") { texts.lastOrNull() == "One" }
+        speak(1, 0f)
+        until("commit requested") { connections[0].commits.isNotEmpty() }
         connections[0].socket.send(committed(0, "One.").toString())
         connections[0].socket.send(committed(0, "One.").toString()) // again, after a resume
         connections[0].socket.send(JSONObject().put("message_type", "partial_transcript").put("text", "Two").toString())
@@ -343,7 +395,7 @@ class LiveTranscriberTest {
     }
 
     @Test fun `a wav file says what it holds`() {
-        val file = wav(ByteArray(BYTES_PER_SECOND) { 1 })
+        val file = okio.Buffer().also { Recording(ByteArray(BYTES_PER_SECOND) { 1 }).body(0, wav = true).writeTo(it) }.readByteArray()
         assertEquals(44 + BYTES_PER_SECOND, file.size)
         assertEquals("RIFF", String(file, 0, 4))
         assertEquals("data", String(file, 36, 4))
@@ -351,11 +403,21 @@ class LiveTranscriberTest {
     }
 
     @Test fun `a recording survives in a file`() {
-        val file = java.io.File.createTempFile("take", ".pcm").apply { delete() }
-        assertNull(Recording.read(file))
+        val file = java.io.File.createTempFile("take", ".take").apply { delete() }
+        assertNull(Recording.read(file, vault))
         repeat(400) { recording.add(ByteArray(3200) { byte -> byte.toByte() }) }
-        recording.save(file)
-        assertArrayEquals(recording.slice(0), Recording.read(file)!!.slice(0))
+        recording.save(file, vault)
+        assertArrayEquals(recording.slice(0), Recording.read(file, vault)!!.slice(0))
         file.delete()
+    }
+
+    @Test fun `unsolicited transcript cannot advance the recovery offset`() = runBlocking {
+        live.open()
+        speak(4)
+        until("audio sent") { connections.isNotEmpty() && connections[0].audio.size() == recording.size }
+        connections[0].socket.send(committed(0, "Unexpected").toString())
+        until("reply") { texts.isNotEmpty() }
+        assertEquals(Settled(), live.settled)
+        assertTrue(runCatching { live.finish() }.exceptionOrNull() is java.io.IOException)
     }
 }

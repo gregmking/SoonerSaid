@@ -19,10 +19,11 @@ class FormatAheadTest {
         val ahead = FormatAhead(this, { true }) { text, _ -> asked += text; "[$text]" }
         ahead.begin("one two", here)
         runCurrent()
-        assertEquals("[one two]", ahead.result("One, two.", here))
+        assertEquals("[one two]", ahead.result("one two", here))
+        assertNull(ahead.result("One, two.", here))
         assertNull(ahead.result("one two three", here))
         assertNull(ahead.result("one two", Place("Elsewhere ")))
-        ahead.begin("One two.", here) // the same words: no second request
+        ahead.begin("one two", here) // identical request
         ahead.begin("one two three", here)
         runCurrent()
         assertEquals(listOf("one two", "one two three"), asked)
