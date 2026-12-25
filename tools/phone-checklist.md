@@ -16,7 +16,7 @@ version and keyboard next to anything that is off.
 - [ ] The bar grows out of the button and shrinks back into it without a flicker, also when the keyboard is reopened right
       after, and with the button dragged to the right
 - [ ] The keyboard's own keys beside the bar still work while it is open
-- [ ] Close the keyboard in the middle of a dictation, then finish: "Copied, ready to paste" shows, and leaves
+- [ ] Close the keyboard in the middle of a dictation, then finish: the copy icon shows, and leaves
 
 On each: the button is in a good place, can be held and dragged, opens the bar, and goes away with the keyboard.
 
