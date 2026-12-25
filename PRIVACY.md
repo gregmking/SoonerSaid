@@ -6,10 +6,12 @@ Sooner Said has no accounts, no ads, no analytics and no crash reporting. The de
 
 ## What stays on your phone
 
-Your API keys, settings, list of names and terms, a count of the seconds you dictated this month, and what the services
-last said about your plan and what is left of it are kept in the app's private storage. So are your last ten dictations
-as they were typed, so that you can copy them again. You can clear them under "Recent dictations". What you dictate where an app asks keyboards not to remember, such as in a private browser tab, isn't added
-to them, unless it could only be sent later. All of this is left out of Android's backups and transfers to a new phone.
+Your API keys, settings, list of names and terms, a count of the seconds you dictated this month, what the services last
+said about your plan and what is left of it, and what kind of thing went wrong with your last dictation, if anything,
+are kept in the app's private storage. So are your last ten dictations as they were typed, so that you can copy them
+again. You can clear them under "Recent dictations". What you dictate where an app asks keyboards not to remember, such
+as in a private browser tab, isn't added to them, unless it could only be sent later. All of this is left out of
+Android's backups and transfers to a new phone.
 
 Recordings are held in memory only while a dictation is being handled, or for a few seconds after you cancel one, so that
 you can undo that. One that couldn't be sent is saved in the app's private storage. It is sent when there is a connection

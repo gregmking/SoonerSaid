@@ -74,7 +74,7 @@ fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis
                 Quote(false, 36.dp, mark, Modifier.padding(top = 8.dp))
             }
             Text(
-                hitch?.about ?: "Tap the quote mark on your keyboard, talk, then tap the closing one.",
+                hitch?.about ?: settings.trouble?.about ?: "Tap the quote mark on your keyboard, talk, then tap the closing one.",
                 Modifier.padding(top = 14.dp, bottom = 18.dp), ink,
             )
             if (hitch == null) BigButton("Try it here", color = Pink, onColor = Ink) { go(Screen.Try) }

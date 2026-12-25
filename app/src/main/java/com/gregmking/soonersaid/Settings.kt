@@ -19,7 +19,7 @@ class Settings(context: Context) {
         set(value) {
             if (value.trim() == elevenLabsKey) return
             // What is known about the account goes with its key.
-            prefs.edit { putString("elevenlabs_key", value.trim()); remove("credits"); remove("no_credits"); remove("credits_wait") }
+            prefs.edit { putString("elevenlabs_key", value.trim()); remove("credits"); remove("no_credits"); remove("credits_wait"); remove("trouble") }
         }
 
     var groqKey: String
@@ -28,6 +28,11 @@ class Settings(context: Context) {
             if (value.trim() == groqKey) return
             prefs.edit { putString("groq_key", value.trim()); Cleaner.MODELS.forEach { remove("requests $it") } }
         }
+
+    /** What went wrong with the last dictation, if anything. */
+    var trouble: Trouble?
+        get() = Trouble.entries.find { it.name == prefs.getString("trouble", null) }
+        set(value) = prefs.edit { putString("trouble", value?.name) }
 
     /** The last answer about the ElevenLabs account, however old. */
     var credits: Credits?

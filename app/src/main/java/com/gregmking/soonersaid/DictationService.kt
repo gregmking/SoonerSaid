@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.provider.Settings.Secure
 import android.text.InputType
 import android.util.Log
+import android.view.HapticFeedbackConstants
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -54,10 +55,6 @@ class DictationService : AccessibilityService() {
         private val terms = settings.dictionary
         val speech get() = Speech(http, settings.elevenLabsKey, settings.languages, terms)
         var loudest = 0f
-        /** The microphone gave out before the user was done. */
-        var cutShort = false
-        /** It went on for as long as it may. */
-        var full = false
         private var warned = false
         /** Its text is being typed: too late to cancel. */
         var typing = false
@@ -93,19 +90,16 @@ class DictationService : AccessibilityService() {
                     quietChunks = if (level < loudest * 0.15f) quietChunks + 1 else 0
                     bar.level(level)
                     if (recording.seconds >= MAX_SECONDS) {
-                        full = true
                         finish()
                     } else if (!warned && recording.seconds >= MAX_SECONDS - 60) {
                         warned = true
-                        warn()
+                        bar.haptic() // There is a minute left.
                     }
                 }
             },
             onLost = {
-                whileListening {
-                    cutShort = true
-                    finish()
-                }
+                // The microphone gave out. What there is can be used.
+                whileListening { finish() }
             },
         )
 
@@ -133,8 +127,6 @@ class DictationService : AccessibilityService() {
 
         /** Whether nothing has been said for a moment. */
         val quiet get() = quietChunks >= 3
-
-        val cleans get() = ahead != null
 
         /** [text] as it should be typed at [place], or null when it can't be cleaned up. */
         suspend fun cleanedUp(text: String, place: Place): String? {
@@ -190,7 +182,7 @@ class DictationService : AccessibilityService() {
     private var take: Take? = null
     private var work: Job? = null
     private var recheck: Job? = null
-    /** Puts the bar away once there has been time to read it. */
+    /** Puts the bar away once there has been time to see it. */
     private var hold: Job? = null
     /** A saved recording that has become text, which the user hasn't been told yet. */
     private var news: String? = null
@@ -335,7 +327,7 @@ class DictationService : AccessibilityService() {
             if (take !== new) return@start
             if (!ok || !new.recorder.start()) {
                 end()
-                problem("Mic didn't start")
+                problem(Trouble.NoStart)
                 return@start
             }
             state = State.Listening
@@ -347,25 +339,12 @@ class DictationService : AccessibilityService() {
         }
     }
 
-    /** There is a minute left. */
-    private fun warn() {
-        val current = take
-        bar.haptic()
-        bar.remark("1 min left")
-        hold?.cancel()
-        hold = scope.launch {
-            delay(4_000)
-            if (take === current && state == State.Listening) bar.remark(null)
-        }
-    }
-
-    /** Says what is wrong at once, rather than after everything has been said. */
+    /** Better at once than after everything has been said. */
     private fun stopRefused() {
         val current = take ?: return
         if (current.recording.seconds >= 2) return finish() // Worth keeping until it is put right.
-        val message = explain(current.refusal)
         end()
-        problem(message)
+        problem(Trouble.of(current.refusal))
     }
 
     private fun finish() {
@@ -380,7 +359,7 @@ class DictationService : AccessibilityService() {
             stopListening()
             if (current.loudest == 0f) {
                 end()
-                problem("Mic blocked")
+                problem(Trouble.Silence)
                 return@launch
             }
             val text = try {
@@ -407,22 +386,26 @@ class DictationService : AccessibilityService() {
         val current = take ?: return
         hold?.cancel()
         state = State.Finishing
-        bar.working("Retrying")
+        bar.working()
         work = scope.launch { transcribeAgain(current) }
     }
 
     private suspend fun transcribeAgain(current: Take) {
+        val refusal = current.refusal
+        current.refusal = null
         try {
             val settled = current.live.settled.takeIf { it.text.isNotBlank() } ?: Settled()
-            val transcript = transcribe(current.speech, backup(), current.recording, settled, current.refusal.also { current.refusal = null })
-            deliver(current, transcript.text, transcript.byBackup)
+            val transcript = transcribe(current.speech, backup(), current.recording, settled, refusal)
+            // The backup made up for it, but it is good to know.
+            deliver(current, transcript.text, if (transcript.byBackup && refusal != null) Trouble.of(refusal) else null)
         } catch (e: IOException) {
             Log.w(TAG, "Transcription failed: ${e.message}")
             // It is kept until it goes through or is deleted, even if Android stops the app meanwhile.
             state = State.Failed
             val saved = current.saved ?: withContext(Dispatchers.IO) { history.save(current.recording) }
             current.saved = saved
-            bar.failed(if (saved != null) "Saved. ${explain(e)}" else explain(e))
+            settings.trouble = Trouble.of(e)
+            bar.failed()
             // Without room to save it, it stays until the user decides.
             if (saved != null) after(TIME_TO_CHOOSE) { release() }
         }
@@ -434,41 +417,25 @@ class DictationService : AccessibilityService() {
         outbox.send()
     }
 
-    private fun explain(e: IOException?) = when ((e as? HttpError)?.code) {
-        401, 403 -> "Check API key"
-        402, 429 -> "ElevenLabs limit"
-        null -> "No connection"
-        else -> "Not transcribed"
-    }
-
-    private suspend fun deliver(current: Take, transcript: String, byBackup: Boolean = false) {
+    private suspend fun deliver(current: Take, transcript: String, trouble: Trouble? = null) {
+        settings.trouble = trouble
         val target = current.target.await()
         // The cursor may have moved since the take began. If the field is gone, the text is copied, fit for where it was.
         val around = around()
         val place = if (isSameField(target, around)) Place.of(field, around) else target.place
-        val cleaned = current.cleanedUp(transcript, place)
-        val text = cleaned ?: transcript
-        if (!target.secret && transcript.isNotBlank()) history.add(Said(System.currentTimeMillis(), text.ifEmpty { transcript }))
+        val text = current.cleanedUp(transcript, place) ?: transcript
+        if (!target.secret && transcript.isNotBlank()) history.add(Said(System.currentTimeMillis(), text.ifBlank { transcript }))
         current.typing = true
-        val typed = if (text.isEmpty()) null else insert(target, text)
+        val typed = if (text.isBlank()) null else insert(target, text)
         current.saved?.let(history::drop)
         end()
         when {
-            transcript.isBlank() -> problem("Nothing heard")
-            text.isEmpty() -> note("Nothing to type") // There were only words like "um".
-            typed == null -> note("Copied, ready to paste")
-            current.cutShort -> note("Mic stopped early")
-            current.full -> note("Stopped after ${MAX_SECONDS / 60} minutes")
+            // Nothing was heard, or only words like "um".
+            text.isBlank() -> Unit
+            typed == null -> offer(KeyboardBar.Choice.Copy) { copy(text) }
             else -> {
                 bar.haptic()
-                if (typed.canUndo) offer(
-                    when {
-                        byBackup -> "Used Groq"
-                        cleaned == null && current.cleans -> "Not cleaned up"
-                        else -> null
-                    },
-                    "Undo" to { undo(target, typed) },
-                )
+                if (typed.canUndo) offer(KeyboardBar.Choice.Undo) { undo(target, typed) }
             }
         }
         // There is a connection, so whatever else is waiting can go too.
@@ -500,8 +467,6 @@ class DictationService : AccessibilityService() {
 
     /** Takes back what was [typed], if it is still right before the cursor, and types what was there before. */
     private fun undo(target: Target, typed: Typed) {
-        hold?.cancel()
-        bar.idle()
         work = scope.launch {
             val old = typed.text
             val around = around(300 + old.length)
@@ -509,7 +474,7 @@ class DictationService : AccessibilityService() {
             val info = field
             val sameField = info != null && info.packageName == target.packageName && info.fieldId == target.fieldId
             val untouched = around != null && around.selected.isEmpty() && around.before.endsWith(old)
-            if (connection == null || !sameField || !untouched) return@launch problem("Text has changed")
+            if (connection == null || !sameField || !untouched) return@launch bar.haptic(HapticFeedbackConstants.REJECT)
             // No waiting from here on: a new take cancels this, and mustn't do so with the old text gone and the new not there.
             if (old.isNotEmpty()) connection.deleteSurroundingText(old.length, 0)
             if (typed.replaced.isNotEmpty()) connection.commitText(typed.replaced, 1, null)
@@ -532,20 +497,18 @@ class DictationService : AccessibilityService() {
         if (text.isNotBlank()) {
             history.add(Said(file.madeAt, text))
             news = text
+            settings.trouble = null
         }
         history.drop(file)
         tellNews()
     }
 
-    /** Once there is a keyboard to say it on, and nothing else to say. */
+    /** Once there is a keyboard to show it on, and nothing else to show. */
     private fun tellNews() {
         val text = news ?: return
         if (state != State.Idle || !bar.visible || hold?.isActive == true) return
         news = null
-        offer("Dictation ready", "Copy" to {
-            copy(text)
-            note("Copied, ready to paste")
-        })
+        offer(KeyboardBar.Choice.Copy) { copy(text) }
     }
 
     /** Apps restart input at odd times, so a new session is fine if it's the same field with the same text. */
@@ -585,7 +548,7 @@ class DictationService : AccessibilityService() {
                 take = null
                 end()
                 hold?.cancel()
-                bar.offer("Cancelled", "Undo" to { goOnWith(current) })
+                bar.offer(KeyboardBar.Choice.Undo) { goOnWith(current) }
                 after(TIME_TO_CHOOSE) {
                     current.close()
                     bar.idle()
@@ -623,26 +586,26 @@ class DictationService : AccessibilityService() {
         updateBar()
     }
 
-    private fun offer(message: String?, choice: Pair<String, () -> Unit>) {
-        bar.offer(message, choice)
+    private fun offer(choice: KeyboardBar.Choice, then: () -> Unit) {
+        bar.offer(choice) {
+            hold?.cancel()
+            bar.idle()
+            then()
+        }
         after(TIME_TO_CHOOSE, bar::idle)
     }
 
-    private fun note(message: String) {
-        bar.note(message)
-        after(TIME_TO_READ, bar::idle)
-    }
-
     /** There is no recording to send again, so trying again means a new take. */
-    private fun problem(message: String) {
-        bar.failed(message)
-        after(TIME_TO_READ, bar::idle)
+    private fun problem(trouble: Trouble) {
+        settings.trouble = trouble
+        bar.failed()
+        after(TIME_TO_SEE, bar::idle)
     }
 
     /** Android knows who needs more time than this. */
     private fun after(milliseconds: Int, then: () -> Unit) {
         val time = getSystemService(AccessibilityManager::class.java)
-            .getRecommendedTimeoutMillis(milliseconds, AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS)
+            .getRecommendedTimeoutMillis(milliseconds, AccessibilityManager.FLAG_CONTENT_ICONS or AccessibilityManager.FLAG_CONTENT_CONTROLS)
         hold?.cancel()
         hold = scope.launch {
             delay(time.toLong())
@@ -666,7 +629,7 @@ class DictationService : AccessibilityService() {
     companion object {
         private const val TAG = "SoonerSaid"
         private const val MAX_SECONDS = 600
-        private const val TIME_TO_READ = 2_500
+        private const val TIME_TO_SEE = 2_500
         private const val TIME_TO_CHOOSE = 6_000
 
         /** Main thread only. */

@@ -42,15 +42,9 @@ class KeyboardBarTest {
         { talk() },
         { talk(); working(); pass(200) },
         { talk(); working(); pass(800) },
-        { note("Copied, ready to paste") },
-        { failed("Saved. ElevenLabs limit") },
-        { offer("Not cleaned up", "Undo" to {}) },
-        { offer("Cancelled", "Undo" to {}) },
-        { remark("1 min left") },
-        { offer("Used Groq", "Undo" to {}) },
-        { offer("Dictation ready", "Copy" to {}) },
-        { offer(null, "Undo" to {}) },
-        { failed("Nothing heard") },
+        { failed() },
+        { offer(KeyboardBar.Choice.Undo) {} },
+        { offer(KeyboardBar.Choice.Copy) {} },
     )
 
     private val scrap = Canvas(Bitmap.createBitmap((390 * density).toInt(), (48 * density).toInt(), Bitmap.Config.ARGB_8888))
@@ -110,16 +104,19 @@ class KeyboardBarTest {
     private val left get() = bar.whole.left / density
     private val width get() = bar.whole.width() / density
 
-    @Test fun `is as wide as what is on it, and one size while dictating`() {
-        val widths = listOf(56, 204, 204, 204, 204, 217, 277, 239, 204, 204, 208, 238, 122, 213)
+    @Test fun `has one size while dictating, and one for the rest`() {
         for ((i, state) in states.withIndex()) {
             bar.state()
             layOut()
-            assertNear("State $i", widths[i].toFloat(), width)
+            assertNear("State $i", if (i == 0) 56f else if (i < 5) 200f else 108f, width)
         }
-        bar.working("Retrying")
-        layOut()
-        assertNear("Retrying", 204f, width)
+    }
+
+    @Test fun `has no words on it`() {
+        for (state in states) {
+            bar.state()
+            for (i in 0 until bar.strip.childCount) assertFalse(bar.strip.getChildAt(i) is TextView)
+        }
     }
 
     @Test fun `grows out of the button, to the side with room`() {
@@ -152,12 +149,12 @@ class KeyboardBarTest {
 
     /** Everything that can be seen: what it is, where, and how clearly. */
     private fun seen() = (0 until bar.strip.childCount).map(bar.strip::getChildAt).filter { it.visibility == View.VISIBLE }.map {
-        "${(it as? TextView)?.text ?: it.contentDescription ?: "quote"} at ${it.translationX.toInt()}, ${it.layoutParams.width} wide, alpha ${it.alpha}, pressed ${it.isClickable}"
+        "${it.contentDescription ?: "quote"} at ${it.translationX.toInt()}, ${it.layoutParams.width} wide, alpha ${it.alpha}, pressed ${it.isClickable}"
     }.toSet() + "bar ${bar.strip.bar}, ${bar.strip.color}"
 
     private fun move(milliseconds: Int) = repeat(milliseconds / 10) { bar.step(10) }
 
-    private val moments = states.filterIndexed { i, _ -> i !in listOf(2, 3, 4) } + listOf<KeyboardBar.() -> Unit>({ working() }, { working("Retrying") })
+    private val moments = states.filterIndexed { i, _ -> i !in listOf(2, 3, 4) } + listOf<KeyboardBar.() -> Unit>({ working() })
 
     @Test fun `moves from anything to anything, also when interrupted`() {
         for (offset in listOf(0, 300)) {
@@ -224,9 +221,9 @@ class KeyboardBarTest {
     @Test fun `what leaves can't be pressed`() {
         layOut()
         var undone = 0
-        bar.offer("Cancelled", "Undo" to { undone++ })
+        bar.offer(KeyboardBar.Choice.Undo) { undone++ }
         move(1000)
-        val undo = ArrayList<View>().also { bar.strip.findViewsWithText(it, "Undo", View.FIND_VIEWS_WITH_TEXT) }.single()
+        val undo = ArrayList<View>().also { bar.strip.findViewsWithText(it, service.getString(R.string.undo), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.single()
         assertTrue(undo.isClickable)
         bar.idle()
         move(30)
@@ -252,7 +249,7 @@ class KeyboardBarTest {
         bar.working()
         bar.idle()
         bar.hide()
-        bar.note("Copied, ready to paste")
+        bar.offer(KeyboardBar.Choice.Copy) {}
         bar.hide()
         letPass(1000)
         assertTrue(inWindow)
@@ -261,12 +258,12 @@ class KeyboardBarTest {
         letPass(1000)
         assertFalse(inWindow)
 
-        bar.note("Copied, ready to paste")
+        bar.offer(KeyboardBar.Choice.Copy) {}
         letPass(1000)
         assertFalse(inWindow)
         bar.allow(true)
         bar.show(keyboard)
-        bar.note("Copied, ready to paste")
+        bar.offer(KeyboardBar.Choice.Copy) {}
         bar.hide()
         letPass(1000)
         assertFalse(inWindow)
@@ -315,7 +312,7 @@ class KeyboardBarTest {
 
     /** Draws the changes, a frame below the other, into build/screens/motion.png. */
     @Test fun film() {
-        val changes = listOf(0 to 1, 1 to 8, 8 to 0, 1 to 6, 6 to 0, 5 to 0, 1 to 7, 1 to 11)
+        val changes = listOf(0 to 1, 1 to 6, 6 to 0, 1 to 5, 5 to 0, 5 to 1, 1 to 7, 7 to 0)
         val frames = listOf(0, 30, 60, 100, 150, 200, 300, 500)
         val sheet = Bitmap.createBitmap((changes.size * 406 * density).toInt(), (frames.size * 60 * density).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(sheet)
@@ -350,8 +347,8 @@ class KeyboardBarTest {
         var main = 0
         var undone = 0
         bar.onMain = { main++ }
-        bar.offer(null, "Undo" to { undone++ })
-        val undo = ArrayList<View>().also { bar.strip.findViewsWithText(it, "Undo", View.FIND_VIEWS_WITH_TEXT) }.single()
+        bar.offer(KeyboardBar.Choice.Undo) { undone++ }
+        val undo = ArrayList<View>().also { bar.strip.findViewsWithText(it, service.getString(R.string.undo), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.single()
         undo.performClick()
         press(R.string.dictate)
         assertEquals(1 to 1, undone to main)
@@ -371,8 +368,7 @@ class KeyboardBarTest {
         assertEquals(1 to 0, main to cancel)
         ShadowSystemClock.advanceBy(Duration.ofMillis(400))
         press(R.string.stop); press(R.string.cancel)
-        bar.failed(""); press(R.string.retry)
-        bar.note(""); bar.strip.performClick()
-        assertEquals(3 to 2, main to cancel)
+        bar.failed(); press(R.string.retry)
+        assertEquals(3 to 1, main to cancel)
     }
 }

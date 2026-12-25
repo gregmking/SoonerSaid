@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import java.io.File
+import okhttp3.Headers
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -60,6 +61,11 @@ class ScreensTest {
         settings.credits = Credits("starter", "active", 30_000, 30_000, now + 9 * DAY, 0, now)
         for (model in Cleaner.MODELS) settings.setRequests("sample", model, Requests(100, 0, DAY, now, now + 600_000))
         draw("home-used-up") { Home(settings, null) {} }
+    }
+    @Test fun homeTrouble() {
+        settings.trouble = Trouble.of(HttpError(401, Headers.headersOf()))
+        draw("home-trouble") { Home(settings, null) {} }
+        compose.onNodeWithText(Trouble.Key.about).assertIsDisplayed()
     }
     @Test fun homeOff() = draw("home-off") { Home(settings, Hitch.Button) {} }
     @Test fun homeNoKey() = draw("home-nokey") { Home(settings.apply { elevenLabsKey = "" }, Hitch.Key) {} }
