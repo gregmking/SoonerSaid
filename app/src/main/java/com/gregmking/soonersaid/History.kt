@@ -10,8 +10,8 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-/** One dictation: the [text] as it was typed, and what was [heard] where that is something else. */
-data class Said(val at: Long, val text: String, val heard: String? = null)
+/** One dictation: the [text] as it was typed. */
+data class Said(val at: Long, val text: String)
 
 /** The last dictations, and recordings that are still to be sent. Both stay on this phone and out of its backups. */
 class History(private val folder: File) {
@@ -74,7 +74,7 @@ class History(private val folder: File) {
 
     private fun read(): List<Said> = try {
         val all = JSONArray(saidFile.readText())
-        List(all.length()) { i -> all.getJSONObject(i).run { Said(getLong("at"), getString("text"), if (has("heard")) getString("heard") else null) } }
+        List(all.length()) { i -> all.getJSONObject(i).run { Said(getLong("at"), getString("text")) } }
     } catch (_: IOException) {
         emptyList()
     } catch (_: JSONException) {
@@ -83,7 +83,7 @@ class History(private val folder: File) {
 
     private fun write(all: List<Said>) {
         _said.value = all
-        val json = JSONArray(all.map { JSONObject().put("at", it.at).put("text", it.text).putOpt("heard", it.heard) })
+        val json = JSONArray(all.map { JSONObject().put("at", it.at).put("text", it.text) })
         try {
             aside.writeText(json.toString())
             aside.renameTo(saidFile)

@@ -41,7 +41,7 @@ fun RecentPage(history: History, sendNow: () -> Unit, back: () -> Unit) = Settin
     for (one in said) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("${date(one.at)}, ${time(one.at)}", color = p.soft, style = MaterialTheme.typography.bodyMedium)
         Text(one.text)
-        Links(*listOfNotNull("Copy" to { context.copy(one.text) }, one.heard?.let { "Copy exact words" to { context.copy(it) } }).toTypedArray())
+        QuietLink("Copy") { context.copy(one.text) }
         HorizontalDivider(color = p.line)
     }
     if (said.isNotEmpty()) QuietLink("Clear the list", onClick = history::clear)

@@ -448,29 +448,26 @@ class DictationService : AccessibilityService() {
         val place = if (isSameField(target, around)) Place.of(field, around) else target.place
         val cleaned = current.cleanedUp(transcript, place)
         val text = cleaned ?: transcript
-        val heard = transcript.takeIf { it != text }
-        if (!target.secret && transcript.isNotBlank()) history.add(Said(System.currentTimeMillis(), text.ifEmpty { transcript }, heard.takeIf { text.isNotEmpty() }))
+        if (!target.secret && transcript.isNotBlank()) history.add(Said(System.currentTimeMillis(), text.ifEmpty { transcript }))
         current.typing = true
         val typed = if (text.isEmpty()) null else insert(target, text)
         current.saved?.let(history::drop)
         end()
         when {
-            text.isEmpty() && heard != null -> offer("Nothing left", "Exact words" to { typeInstead(target, null, heard) })
-            text.isEmpty() -> problem("Nothing heard")
+            transcript.isBlank() -> problem("Nothing heard")
+            text.isEmpty() -> note("Nothing to type") // There were only words like "um".
             typed == null -> note("Copied, ready to paste")
             current.cutShort -> note("Mic stopped early")
             current.full -> note("Stopped after ${MAX_SECONDS / 60} minutes")
             else -> {
                 bar.haptic()
-                val exact = heard?.let { "Exact words" to { typeInstead(target, typed, it) } }
-                val undo = "Undo" to { typeInstead(target, typed, null) }
                 if (typed.canUndo) offer(
                     when {
                         byBackup -> "Used Groq"
                         cleaned == null && current.cleans -> "Not cleaned up"
                         else -> null
                     },
-                    *listOfNotNull(undo, exact).toTypedArray(),
+                    "Undo" to { undo(target, typed) },
                 )
             }
         }
@@ -501,27 +498,21 @@ class DictationService : AccessibilityService() {
         return null
     }
 
-    /** Takes back what was [typed], if it is still right before the cursor, and types [exact] or what was there before. */
-    private fun typeInstead(target: Target, typed: Typed?, exact: String?) {
+    /** Takes back what was [typed], if it is still right before the cursor, and types what was there before. */
+    private fun undo(target: Target, typed: Typed) {
         hold?.cancel()
         bar.idle()
         work = scope.launch {
-            val old = typed?.text.orEmpty()
+            val old = typed.text
             val around = around(300 + old.length)
             val connection = inputMethod?.currentInputConnection
             val info = field
             val sameField = info != null && info.packageName == target.packageName && info.fieldId == target.fieldId
-            val untouched = typed == null || around != null && around.selected.isEmpty() && around.before.endsWith(old)
-            if (connection == null || !sameField || !untouched) {
-                return@launch if (exact != null) {
-                    copy(exact)
-                    note("Exact words copied")
-                } else problem("Text has changed")
-            }
+            val untouched = around != null && around.selected.isEmpty() && around.before.endsWith(old)
+            if (connection == null || !sameField || !untouched) return@launch problem("Text has changed")
             // No waiting from here on: a new take cancels this, and mustn't do so with the old text gone and the new not there.
             if (old.isNotEmpty()) connection.deleteSurroundingText(old.length, 0)
-            val new = if (exact == null) typed?.replaced.orEmpty() else Tidy.fit(exact, around?.before.orEmpty().removeSuffix(old), around?.after.orEmpty())
-            if (new.isNotEmpty()) connection.commitText(new, 1, null)
+            if (typed.replaced.isNotEmpty()) connection.commitText(typed.replaced, 1, null)
         }
     }
 
@@ -539,7 +530,7 @@ class DictationService : AccessibilityService() {
         // Deleted in the app meanwhile.
         if (file !in history.unsent.value) return
         if (text.isNotBlank()) {
-            history.add(Said(file.madeAt, text, heard.takeIf { it != text }))
+            history.add(Said(file.madeAt, text))
             news = text
         }
         history.drop(file)
@@ -632,8 +623,8 @@ class DictationService : AccessibilityService() {
         updateBar()
     }
 
-    private fun offer(message: String?, vararg choices: Pair<String, () -> Unit>) {
-        bar.offer(message, *choices)
+    private fun offer(message: String?, choice: Pair<String, () -> Unit>) {
+        bar.offer(message, choice)
         after(TIME_TO_CHOOSE, bar::idle)
     }
 

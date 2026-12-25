@@ -67,13 +67,12 @@ class ScreensTest {
         val folder = File("build/recent").apply { deleteRecursively(); mkdirs() }
         val history = History(folder)
         history.add(Said(now - DAY, "Buy milk on the way home."))
-        history.add(Said(now, "Let’s meet Wednesday after lunch.", "Let’s meet Thursday, no, actually Wednesday after lunch."))
+        history.add(Said(now, "Let’s meet Wednesday after lunch."))
         history.save(Recording(ByteArray(80 * BYTES_PER_SECOND), 80 * BYTES_PER_SECOND), now)
         draw("recent") { RecentPage(history, {}) {} }
         compose.onNodeWithText("A recording of 1:20, waiting to be sent").assertIsDisplayed()
         compose.onNodeWithText("Delete").performClick()
         compose.onNodeWithText("A recording of 1:20, waiting to be sent").assertDoesNotExist()
-        compose.onNodeWithText("Copy exact words").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Clear the list").performScrollTo().performClick()
         assertTrue(history.said.value.isEmpty())
     }

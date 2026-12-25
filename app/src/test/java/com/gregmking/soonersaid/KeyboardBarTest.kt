@@ -44,10 +44,10 @@ class KeyboardBarTest {
         { talk(); working(); pass(800) },
         { note("Copied, ready to paste") },
         { failed("Saved. ElevenLabs limit") },
-        { offer(null, "Undo" to {}, "Exact words" to {}) },
+        { offer("Not cleaned up", "Undo" to {}) },
         { offer("Cancelled", "Undo" to {}) },
         { remark("1 min left") },
-        { offer("Used Groq", "Undo" to {}, "Exact words" to {}) },
+        { offer("Used Groq", "Undo" to {}) },
         { offer("Dictation ready", "Copy" to {}) },
         { offer(null, "Undo" to {}) },
         { failed("Nothing heard") },
@@ -111,7 +111,7 @@ class KeyboardBarTest {
     private val width get() = bar.whole.width() / density
 
     @Test fun `is as wide as what is on it, and one size while dictating`() {
-        val widths = listOf(56, 204, 204, 204, 204, 217, 277, 236, 204, 204, 322, 238, 122, 213)
+        val widths = listOf(56, 204, 204, 204, 204, 217, 277, 239, 204, 204, 208, 238, 122, 213)
         for ((i, state) in states.withIndex()) {
             bar.state()
             layOut()
@@ -348,15 +348,13 @@ class KeyboardBarTest {
 
     @Test fun `offers what can still be done, beside the button`() {
         var main = 0
-        val done = ArrayList<String>()
+        var undone = 0
         bar.onMain = { main++ }
-        bar.offer(null, "Undo" to { done += "undo" }, "Exact words" to { done += "exact" })
-        fun choice(text: String) = ArrayList<View>().also { bar.strip.findViewsWithText(it, text, View.FIND_VIEWS_WITH_TEXT) }.single()
-        choice("Undo").performClick()
-        choice("Exact words").performClick()
+        bar.offer(null, "Undo" to { undone++ })
+        val undo = ArrayList<View>().also { bar.strip.findViewsWithText(it, "Undo", View.FIND_VIEWS_WITH_TEXT) }.single()
+        undo.performClick()
         press(R.string.dictate)
-        assertEquals(listOf("undo", "exact") to 1, done to main)
-        val undo = choice("Undo")
+        assertEquals(1 to 1, undone to main)
         bar.idle()
         assertEquals(View.GONE, undo.visibility)
     }
