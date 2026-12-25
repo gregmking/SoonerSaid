@@ -283,7 +283,13 @@ class KeyboardBarTest {
         // It shrinks along with an app that is swiped away.
         bar.show(Rect(keyboard).apply { inset(200, 200) }, settled = false)
         assertEquals(before, place())
-        bar.show(Rect(keyboard).apply { top -= 100; bottom -= 100 }, settled = false)
+        // Also when the finger holds it there.
+        bar.show(Rect(keyboard).apply { inset(200, 200) }, settled = true)
+        assertEquals(before, place())
+        val higher = Rect(keyboard).apply { top -= 100; bottom -= 100 }
+        bar.show(higher, settled = true)
+        assertEquals(before, place())
+        bar.rest(higher)
         assertEquals(before - 100, place())
 
         // The keyboard was sliding already when the button was tapped.
@@ -292,7 +298,15 @@ class KeyboardBarTest {
         bar.show(Rect(keyboard).apply { offset(0, (300 * density).toInt()) }, settled = false)
         assertTrue(place() > before)
         bar.starting()
-        assertEquals(before, place())
+        assertEquals(before - 100, place())
+
+        // Or shrinking.
+        bar.idle()
+        move(1000)
+        bar.show(Rect(keyboard).apply { inset(200, 200) }, settled = true)
+        assertTrue(place() < before - 100)
+        bar.starting()
+        assertEquals(before - 100, place())
         bar.release()
     }
 

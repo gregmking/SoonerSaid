@@ -12,7 +12,7 @@ version and keyboard next to anything that is off.
 - [ ] Landscape, a floating or one-handed keyboard, and a tablet or foldable if there is one
 - [ ] Android 15 or later: the button slides in and out as one with the keyboard, also when reopened at once, after turning
       the phone, after a dictation, after a password field, and when an app opens with the keyboard after another app was
-      swiped away with it. On older versions it comes and goes just after it
+      swiped away with it. It keeps its place in the keyboard while the app is swiped up, held, and in recent apps. On older versions it comes and goes just after it
 
 - [ ] The bar grows out of the button and shrinks back into it without a flicker, also when the keyboard is reopened right
       after, and with the button dragged to the right
