@@ -375,31 +375,35 @@ class KeyboardBarTest {
         assertEquals(Color.TRANSPARENT, bar.strip.color)
     }
 
-    /** Draws the changes, a frame below the other, into build/screens/motion.png. */
+    /** Draws every change, a frame below the other, into build/screens/motion-*.png: a picture for each place to start from. */
     @Test fun film() {
-        val changes = listOf(0, 1, 4, 5, 6, 7).let { all -> all.flatMap { from -> all.filter { it != from }.map { from to it } } }
-        val frames = listOf(0, 30, 60, 100, 150, 200, 300, 500)
-        val sheet = Bitmap.createBitmap((changes.size * 406 * density).toInt(), (frames.size * 60 * density).toInt(), Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(sheet)
-        canvas.drawColor(0xFFE9EBF0.toInt())
-        changes.forEachIndexed { column, (from, to) ->
-            bar.idle()
-            layOut()
-            states[from](bar)
-            layOut()
-            states[to](bar)
-            var time = 0
-            frames.forEachIndexed { row, at ->
-                move(at - time)
-                time = at
-                measure()
-                canvas.save()
-                canvas.translate((column * 406 + 8) * density, (row * 60 + 6) * density)
-                bar.strip.draw(canvas)
-                canvas.restore()
+        val stops = listOf(0, 1, 4, 5, 6, 7)
+        val frames = listOf(0, 30, 60, 90, 120, 160, 200, 300)
+        val (wide, high) = (226 * density).toInt() to (56 * density).toInt()
+        for (from in stops) {
+            val sheet = Bitmap.createBitmap((stops.size - 1) * wide, frames.size * high, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(sheet)
+            canvas.drawColor(0xFFE9EBF0.toInt())
+            (stops - from).forEachIndexed { column, to ->
+                bar.idle()
+                layOut()
+                states[from](bar)
+                layOut()
+                states[to](bar)
+                var time = 0
+                frames.forEachIndexed { row, at ->
+                    move(at - time)
+                    time = at
+                    measure()
+                    canvas.save()
+                    canvas.translate(column * wide.toFloat(), row * high + 4 * density)
+                    canvas.clipRect(0, 0, wide, high)
+                    bar.strip.draw(canvas)
+                    canvas.restore()
+                }
             }
+            File("build/screens").apply { mkdirs() }.resolve("motion-$from.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 90, it) }
         }
-        File("build/screens").apply { mkdirs() }.resolve("motion.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
     private fun press(description: Int) {
