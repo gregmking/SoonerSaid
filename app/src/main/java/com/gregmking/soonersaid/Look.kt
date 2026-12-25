@@ -213,7 +213,7 @@ fun ButtonPicture(look: ButtonLook, dark: Boolean) = Row(verticalAlignment = Ali
 @Composable
 fun BarPicture(look: ButtonLook) = Row(
     // It opens where the button is.
-    Modifier.padding(start = 48.dp).widthIn(max = 240.dp).fillMaxWidth().height(48.dp).background(Color(look.bar), CircleShape).padding(end = 2.dp),
+    Modifier.padding(start = 48.dp).widthIn(max = 204.dp).fillMaxWidth().height(48.dp).background(Color(look.bar), CircleShape).padding(end = 2.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     Box(Modifier.size(44.dp), Alignment.Center) { Glyph(R.drawable.ic_close, Color(look.onBar)) }

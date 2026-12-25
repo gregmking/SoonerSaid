@@ -602,10 +602,16 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
             noting -> NOTE_START.dp() + mark.drawable.intrinsicWidth
             else -> rim + BUTTON_WIDTH.dp()
         }
-        val after = if (stage != null) END_WIDTH.dp() + rim else if (noting) 3 * rim else rim
+        val after = when {
+            stage != null -> END_WIDTH.dp() + rim + if (message) 2 * rim else 0
+            noting -> NOTE_END.dp()
+            else -> rim
+        }
         val edge = MARGIN.dp() - rim
         val most = minOf(LONGEST.dp(), keyboard.width() - 2 * edge)
-        val width = minOf(most, maxOf(NORMAL.dp(), before + spoken + shown.sumOf { it.view.textWidth() } + after))
+        // It fits what is on it. The writing fits anywhere, and what is said in its place shouldn't change the size.
+        val least = if (stage != null && !problem) WRITING.dp() else 0
+        val width = minOf(most, maxOf(least, before + spoken + shown.sumOf { it.view.textWidth() } + after))
         // The button stays where it is, and the bar grows from there, as far as there is room.
         val leftward = button + BUTTON_WIDTH.dp() / 2 > keyboard.width() / 2
         val left = (if (leftward) button + BUTTON_WIDTH.dp() + rim - width else button - rim)
@@ -705,7 +711,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private companion object {
         const val BUTTON_WIDTH = 56
         const val END_WIDTH = 60
-        const val NORMAL = 240 // of the bar: just enough for "Undo" and "Exact words"
+        const val WRITING = 204 // of the bar while listening and finishing: just enough for "1 min left"
         const val LONGEST = 336
         const val HEIGHT = 44
         const val RIM = 2 // of the bar, around the button at its end
@@ -713,6 +719,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         const val MARGIN = 18 // clear of rounded screen corners
         const val BESIDE_CANCEL = 38 // where words start that follow the cross, whose button has room to spare
         const val NOTE_START = 16
+        const val NOTE_END = 12 // and 4 of the words' own
         const val TEXT_SIZE = 15f
         const val PRESSED = 0x40808080
         const val LIFT = 6 // the strip is 48 dp tall on some phones, 60 on others

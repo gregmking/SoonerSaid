@@ -34,7 +34,7 @@ On each: the button is in a good place, can be held and dragged, opens the bar, 
 
 - [ ] Music pauses, and goes on afterwards
 - [ ] The screen stays on for longer than its usual timeout, and goes off normally afterwards
-- [ ] "1 minute left" shows after nine minutes, and the text arrives after ten
+- [ ] "1 min left" shows after nine minutes, and the text arrives after ten
 - [ ] A call in the middle: what was said before it is typed
 - [ ] A Bluetooth headset is connected
 - [ ] Cancel, then **Undo**

@@ -43,12 +43,14 @@ class KeyboardBarTest {
         { talk(); working(); pass(200) },
         { talk(); working(); pass(800) },
         { note("Copied, ready to paste") },
-        { failed("Saved. ElevenLabs limit reached") },
+        { failed("Saved. ElevenLabs limit") },
         { offer(null, "Undo" to {}, "Exact words" to {}) },
         { offer("Cancelled", "Undo" to {}) },
-        { remark("1 minute left") },
+        { remark("1 min left") },
         { offer("Used Groq", "Undo" to {}, "Exact words" to {}) },
-        { offer("Saved dictation ready", "Copy" to {}) },
+        { offer("Dictation ready", "Copy" to {}) },
+        { offer(null, "Undo" to {}) },
+        { failed("Nothing heard") },
     )
 
     private val scrap = Canvas(Bitmap.createBitmap((390 * density).toInt(), (48 * density).toInt(), Bitmap.Config.ARGB_8888))
@@ -108,17 +110,16 @@ class KeyboardBarTest {
     private val left get() = bar.whole.left / density
     private val width get() = bar.whole.width() / density
 
-    @Test fun `is one size, but for long messages`() {
-        val long = listOf(6, 10, 11)
-        states.forEachIndexed { i, state ->
+    @Test fun `is as wide as what is on it, and one size while dictating`() {
+        val widths = listOf(56, 204, 204, 204, 204, 217, 277, 236, 204, 204, 322, 238, 122, 213)
+        for ((i, state) in states.withIndex()) {
             bar.state()
             layOut()
-            when (i) {
-                0 -> assertNear("Button", 56f, width)
-                in long -> assertTrue("State $i: $width", width in 245f..337f)
-                else -> assertNear("State $i", 240f, width)
-            }
+            assertNear("State $i", widths[i].toFloat(), width)
         }
+        bar.working("Retrying")
+        layOut()
+        assertNear("Retrying", 204f, width)
     }
 
     @Test fun `grows out of the button, to the side with room`() {
@@ -156,7 +157,7 @@ class KeyboardBarTest {
 
     private fun move(milliseconds: Int) = repeat(milliseconds / 10) { bar.step(10) }
 
-    private val moments = states.filterIndexed { i, _ -> i !in listOf(2, 3, 4) } + listOf<KeyboardBar.() -> Unit>({ working() }, { working("Trying again…") })
+    private val moments = states.filterIndexed { i, _ -> i !in listOf(2, 3, 4) } + listOf<KeyboardBar.() -> Unit>({ working() }, { working("Retrying") })
 
     @Test fun `moves from anything to anything, also when interrupted`() {
         for (offset in listOf(0, 300)) {

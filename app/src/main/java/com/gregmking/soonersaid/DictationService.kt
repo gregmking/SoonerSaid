@@ -335,7 +335,7 @@ class DictationService : AccessibilityService() {
             if (take !== new) return@start
             if (!ok || !new.recorder.start()) {
                 end()
-                problem("Can't use the microphone")
+                problem("Mic didn't start")
                 return@start
             }
             state = State.Listening
@@ -351,7 +351,7 @@ class DictationService : AccessibilityService() {
     private fun warn() {
         val current = take
         bar.haptic()
-        bar.remark("1 minute left")
+        bar.remark("1 min left")
         hold?.cancel()
         hold = scope.launch {
             delay(4_000)
@@ -380,7 +380,7 @@ class DictationService : AccessibilityService() {
             stopListening()
             if (current.loudest == 0f) {
                 end()
-                problem("Microphone blocked")
+                problem("Mic blocked")
                 return@launch
             }
             val text = try {
@@ -407,7 +407,7 @@ class DictationService : AccessibilityService() {
         val current = take ?: return
         hold?.cancel()
         state = State.Finishing
-        bar.working("Trying again…")
+        bar.working("Retrying")
         work = scope.launch { transcribeAgain(current) }
     }
 
@@ -435,10 +435,10 @@ class DictationService : AccessibilityService() {
     }
 
     private fun explain(e: IOException?) = when ((e as? HttpError)?.code) {
-        401, 403 -> "Check ElevenLabs key"
-        402, 429 -> "ElevenLabs limit reached"
+        401, 403 -> "Check API key"
+        402, 429 -> "ElevenLabs limit"
         null -> "No connection"
-        else -> "Couldn't transcribe"
+        else -> "Not transcribed"
     }
 
     private suspend fun deliver(current: Take, transcript: String, byBackup: Boolean = false) {
@@ -455,10 +455,10 @@ class DictationService : AccessibilityService() {
         current.saved?.let(history::drop)
         end()
         when {
-            text.isEmpty() && heard != null -> offer("Nothing left to type", "Exact words" to { typeInstead(target, null, heard) })
+            text.isEmpty() && heard != null -> offer("Nothing left", "Exact words" to { typeInstead(target, null, heard) })
             text.isEmpty() -> problem("Nothing heard")
             typed == null -> note("Copied, ready to paste")
-            current.cutShort -> note("Microphone stopped early")
+            current.cutShort -> note("Mic stopped early")
             current.full -> note("Stopped after ${MAX_SECONDS / 60} minutes")
             else -> {
                 bar.haptic()
@@ -516,7 +516,7 @@ class DictationService : AccessibilityService() {
                 return@launch if (exact != null) {
                     copy(exact)
                     note("Exact words copied")
-                } else problem("The text has changed")
+                } else problem("Text has changed")
             }
             // No waiting from here on: a new take cancels this, and mustn't do so with the old text gone and the new not there.
             if (old.isNotEmpty()) connection.deleteSurroundingText(old.length, 0)
@@ -551,7 +551,7 @@ class DictationService : AccessibilityService() {
         val text = news ?: return
         if (state != State.Idle || !bar.visible || hold?.isActive == true) return
         news = null
-        offer("Saved dictation ready", "Copy" to {
+        offer("Dictation ready", "Copy" to {
             copy(text)
             note("Copied, ready to paste")
         })
