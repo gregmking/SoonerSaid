@@ -699,10 +699,9 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     /** At the height of the arrow, in the row below the keys. With three buttons there, above the keyboard. */
     private fun top(keyboard: Rect): Int {
         if (hasThreeButtons()) return keyboard.top - (HEIGHT + 4).dp()
-        val row = barHigh
         // Android draws the arrow a little above the middle. A keyboard that floats has its own, in the middle.
-        val lift = if (isWide(keyboard)) row / 16 else 0
-        return keyboard.bottom - row / 2 - lift - high / 2
+        val lift = if (isWide(keyboard)) barHigh / 16 else 0
+        return keyboard.bottom - lift - RIM.dp() - high
     }
 
     private fun isWide(keyboard: Rect) = keyboard.width() == screen().width()
