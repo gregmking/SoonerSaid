@@ -10,9 +10,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** With what a Nothing phone with Gboard told while the keyboard came and went. */
 @RunWith(RobolectricTestRunner::class)
+// Regions are empty without it.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36])
 class NookTest {
     private val nook = Nook()
