@@ -15,11 +15,8 @@ import android.view.ViewGroup
  */
 @SuppressLint("ViewConstructor")
 class Strip(context: Context) : ViewGroup(context) {
-    /** The bar once it has opened. */
-    val full = RectF()
-    /** The part of it that shows. */
+    /** Where the bar is, on the way from one size to another too. */
     val bar = RectF()
-    private val rest = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shape = Path()
 
@@ -28,19 +25,6 @@ class Strip(context: Context) : ViewGroup(context) {
             field = value
             invalidate()
         }
-
-    /** Shows [full], or the part of it that has grown out of [rest] so far, from 0 to 1. */
-    fun show(rest: RectF, full: RectF, grown: Float) {
-        this.rest.set(rest)
-        this.full.set(full)
-        grow(grown)
-    }
-
-    fun grow(grown: Float) {
-        fun between(from: Float, to: Float) = from + (to - from) * grown
-        bar.set(between(rest.left, full.left), between(rest.top, full.top), between(rest.right, full.right), between(rest.bottom, full.bottom))
-        invalidate()
-    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))

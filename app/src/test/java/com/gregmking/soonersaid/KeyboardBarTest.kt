@@ -3,11 +3,15 @@ package com.gregmking.soonersaid
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.RectF
 import android.view.View
+import android.widget.TextView
 import java.io.File
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,6 +19,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowSystemClock
 
 /** Draws the bar in every state and style, into build/screens/bar.png, and presses its buttons. */
@@ -46,8 +51,12 @@ class KeyboardBarTest {
 
     /** On a keyboard this wide, in dp. */
     private fun layOut(width: Int = 390) {
-        fun exactly(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).toInt(), View.MeasureSpec.EXACTLY)
         bar.arrange(Rect(0, 0, (width * density).toInt(), (300 * density).toInt()))
+        measure(width)
+    }
+
+    private fun measure(width: Int = 390) {
+        fun exactly(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).toInt(), View.MeasureSpec.EXACTLY)
         bar.strip.measure(exactly(width), exactly(48))
         bar.strip.layout(0, 0, bar.strip.measuredWidth, bar.strip.measuredHeight)
     }
@@ -92,8 +101,8 @@ class KeyboardBarTest {
     }
 
     private fun assertNear(message: String, expected: Float, actual: Float) = assertTrue("$message: $actual instead of $expected", abs(expected - actual) <= 2.5f)
-    private val left get() = bar.strip.full.left / density
-    private val width get() = bar.strip.full.width() / density
+    private val left get() = bar.whole.left / density
+    private val width get() = bar.whole.width() / density
 
     @Test fun `is one size, but for long messages`() {
         val long = listOf(6, 10, 11)
@@ -134,6 +143,131 @@ class KeyboardBarTest {
                 assertTrue("$i ends at $right, the bar at ${left + width}", right <= left + width + 1 && it.translationX / density >= left - 1)
             }
         }
+    }
+
+    /** Everything that can be seen: what it is, where, and how clearly. */
+    private fun seen() = (0 until bar.strip.childCount).map(bar.strip::getChildAt).filter { it.visibility == View.VISIBLE }.map {
+        "${(it as? TextView)?.text ?: it.contentDescription ?: "quote"} at ${it.translationX.toInt()}, ${it.layoutParams.width} wide, alpha ${it.alpha}, pressed ${it.isClickable}"
+    }.toSet() + "bar ${bar.strip.bar}, ${bar.strip.color}"
+
+    private fun move(milliseconds: Int) = repeat(milliseconds / 10) { bar.step(10) }
+
+    private val moments = states.filterIndexed { i, _ -> i !in listOf(2, 3, 4) } + listOf<KeyboardBar.() -> Unit>({ working() }, { working("Trying again…") })
+
+    @Test fun `moves from anything to anything, also when interrupted`() {
+        for (offset in listOf(0, 300)) {
+            settings.buttonOffset = offset to 0
+            layOut()
+            val goals = moments.map { it(bar); layOut(); seen() }
+            for (from in moments) for ((to, goal) in moments zip goals) {
+                bar.from()
+                layOut()
+                val before = RectF(bar.strip.bar)
+                bar.to()
+                assertEquals("The bar jumped", before, bar.strip.bar)
+                move(1000)
+                assertEquals(goal, seen())
+
+                bar.from()
+                move(70)
+                bar.to()
+                move(1000)
+                assertEquals(goal, seen())
+            }
+        }
+    }
+
+    @Test fun `never leaves the two ends it moves between`() {
+        for (from in moments) for (to in moments) {
+            bar.from()
+            layOut()
+            val start = bar.strip.bar.width()
+            bar.to()
+            val range = minOf(start, bar.whole.width()) - 0.5f..maxOf(start, bar.whole.width()) + 0.5f
+            repeat(50) {
+                bar.step(16)
+                assertTrue("${bar.strip.bar.width()} in $range", bar.strip.bar.width() in range)
+            }
+            assertEquals(bar.whole, bar.strip.bar)
+        }
+    }
+
+    @Test fun `what leaves can't be pressed`() {
+        layOut()
+        var undone = 0
+        bar.offer("Cancelled", "Undo" to { undone++ })
+        move(1000)
+        val undo = ArrayList<View>().also { bar.strip.findViewsWithText(it, "Undo", View.FIND_VIEWS_WITH_TEXT) }.single()
+        assertTrue(undo.isClickable)
+        bar.idle()
+        move(30)
+        assertEquals(View.VISIBLE to false, undo.visibility to undo.isClickable)
+        move(1000)
+        assertEquals(View.GONE, undo.visibility)
+    }
+
+    private val inWindow get() = bar.strip.parent != null
+
+    private fun letPass(milliseconds: Long) = ShadowLooper.idleMainLooper(milliseconds, TimeUnit.MILLISECONDS)
+
+    @Test fun `outlasts the keyboard to say something, but not over a password`() {
+        val keyboard = Rect(0, (500 * density).toInt(), (390 * density).toInt(), (844 * density).toInt())
+        bar.idle()
+        bar.show(keyboard)
+        assertTrue(inWindow)
+        bar.hide()
+        letPass(500)
+        assertFalse(inWindow)
+
+        bar.show(keyboard)
+        bar.working()
+        bar.idle()
+        bar.hide()
+        bar.note("Copied, ready to paste")
+        bar.hide()
+        letPass(1000)
+        assertTrue(inWindow)
+        bar.allow(false)
+        bar.hide()
+        letPass(1000)
+        assertFalse(inWindow)
+
+        bar.note("Copied, ready to paste")
+        letPass(1000)
+        assertFalse(inWindow)
+        bar.allow(true)
+        bar.show(keyboard)
+        bar.note("Copied, ready to paste")
+        bar.hide()
+        letPass(1000)
+        assertFalse(inWindow)
+    }
+
+    /** Draws the changes, a frame below the other, into build/screens/motion.png. */
+    @Test fun film() {
+        val changes = listOf(0 to 1, 1 to 8, 8 to 0, 1 to 6, 6 to 0, 5 to 0, 1 to 7, 1 to 11)
+        val frames = listOf(0, 30, 60, 100, 150, 200, 300, 500)
+        val sheet = Bitmap.createBitmap((changes.size * 406 * density).toInt(), (frames.size * 60 * density).toInt(), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        canvas.drawColor(0xFFE9EBF0.toInt())
+        changes.forEachIndexed { column, (from, to) ->
+            bar.idle()
+            layOut()
+            states[from](bar)
+            layOut()
+            states[to](bar)
+            var time = 0
+            frames.forEachIndexed { row, at ->
+                move(at - time)
+                time = at
+                measure()
+                canvas.save()
+                canvas.translate((column * 406 + 8) * density, (row * 60 + 6) * density)
+                bar.strip.draw(canvas)
+                canvas.restore()
+            }
+        }
+        File("build/screens").apply { mkdirs() }.resolve("motion.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
     private fun press(description: Int) {

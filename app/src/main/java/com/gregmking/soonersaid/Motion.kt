@@ -1,0 +1,160 @@
+package com.gregmking.soonersaid
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
+import android.os.SystemClock
+import android.view.View
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/** Goes to its target like a spring that doesn't bounce. The target may change on the way: it goes on from where it is. */
+class Spring(private val near: Float = 0.5f) {
+    var value = 0f
+        private set
+    var target = 0f
+    private var speed = 0f
+
+    val moving get() = value != target || speed != 0f
+
+    fun jump(to: Float = target) {
+        value = to
+        target = to
+        speed = 0f
+    }
+
+    /** With a higher [pace], it is there sooner: at 27 in about a quarter of a second. */
+    fun step(seconds: Float, pace: Float) {
+        val away = value - target
+        val pull = speed + pace * away
+        val left = exp(-pace * seconds)
+        value = target + (away + pull * seconds) * left
+        speed = (speed - pace * pull * seconds) * left
+        if (abs(value - target) < near && abs(speed) < near * pace) jump()
+    }
+}
+
+/** What leaves is gone soon. What comes waits for that, so the two are hardly seen together. */
+class Fade {
+    var value = 0f
+        private set
+    private var wait = 0f
+    var shown = false
+        set(shown) {
+            if (shown && !field && value == 0f) wait = 0.06f
+            field = shown
+        }
+
+    val moving get() = value != if (shown) 1f else 0f
+
+    fun jump() {
+        value = if (shown) 1f else 0f
+    }
+
+    fun step(seconds: Float) {
+        if (shown) {
+            val rest = seconds - wait
+            wait = max(0f, -rest)
+            if (rest > 0) value = min(1f, value + rest / 0.14f)
+        } else {
+            value = max(0f, value - seconds / 0.08f)
+        }
+    }
+}
+
+/** Something on the bar. It appears where it belongs, moves if it was there already, and leaves from where it was. */
+class Part<out V : View>(val view: V, private val pressable: Boolean = false, private val spoken: Boolean = true) {
+    private val x = Spring()
+    private val fade = Fade()
+    val moving get() = x.moving || fade.moving
+    val seen get() = fade.value > 0
+
+    var shown
+        get() = fade.shown
+        set(shown) {
+            fade.shown = shown
+            if (shown) view.visibility = View.VISIBLE
+            // What is on its way out can't be pressed or read out.
+            if (pressable) view.isClickable = shown
+            if (spoken) view.importantForAccessibility =
+                if (shown) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+
+    fun at(place: Int) {
+        x.target = place.toFloat()
+        if (!seen) x.jump()
+    }
+
+    fun at(place: Int, until: Int) {
+        at(place)
+        view.layoutParams.width = max(0, until - place)
+        view.requestLayout()
+    }
+
+    fun step(seconds: Float, pace: Float) {
+        x.step(seconds, pace)
+        fade.step(seconds)
+        draw()
+    }
+
+    fun jump() {
+        x.jump()
+        fade.jump()
+        draw()
+        if (!shown) view.visibility = View.GONE
+    }
+
+    private fun draw() {
+        view.translationX = x.value
+        view.alpha = fade.value
+    }
+}
+
+/** Three dots that take turns, for as long as there is something to wait for. */
+class Dots(context: Context) : Drawable() {
+    private val density = context.resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var color = 0
+    private var opacity = 255
+    private val since = SystemClock.uptimeMillis()
+
+    override fun draw(canvas: Canvas) {
+        val still = !ValueAnimator.areAnimatorsEnabled()
+        val time = (SystemClock.uptimeMillis() - since) / 1000f
+        for (i in 0..2) {
+            val strength = if (still) 1f else 0.65f + 0.35f * sin(time * 7 - i * 0.9f)
+            paint.color = color
+            paint.alpha = ((color ushr 24) * strength * opacity / 255).toInt()
+            canvas.drawCircle(bounds.exactCenterX() + (i - 1) * 7 * density, bounds.exactCenterY(), 1.7f * density, paint)
+        }
+        if (!still) invalidateSelf()
+    }
+
+    override fun getIntrinsicWidth() = (24 * density).toInt()
+    override fun getIntrinsicHeight() = intrinsicWidth
+
+    override fun setTintList(tint: ColorStateList?) {
+        color = tint?.defaultColor ?: 0
+        invalidateSelf()
+    }
+
+    override fun setAlpha(alpha: Int) {
+        opacity = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(filter: ColorFilter?) {
+        paint.colorFilter = filter
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}

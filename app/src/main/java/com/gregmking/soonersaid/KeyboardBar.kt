@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.TransitionDrawable
 import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
@@ -26,7 +27,7 @@ import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.AnimationUtils
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
@@ -42,6 +43,8 @@ import kotlin.math.roundToInt
  * The bar has one width for everything short, and grows only for a message that needs more. It grows out of the button,
  * towards the side where there is room.
  *
+ * It never jumps: [set] says what it should become, and [step] takes it there from wherever it is.
+ *
  * Android tells of a keyboard that opens or closes only once it has stopped moving. So that the button doesn't come and
  * go late, what is seen of it is a [KeyboardPicture] in the keyboard's own window, where Android offers that.
  */
@@ -50,9 +53,9 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     var onMain: () -> Unit = {}
     var onCancel: () -> Unit = {}
 
-    private enum class End(val icon: Int, val description: Int) {
+    private enum class End(val icon: Int?, val description: Int) {
         Finish(R.drawable.ic_quote_close, R.string.stop),
-        Working(R.drawable.ic_working, R.string.finishing),
+        Working(null, R.string.finishing),
         Retry(R.drawable.ic_retry, R.string.retry),
     }
 
@@ -63,48 +66,99 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private val main = ImageButton(service).apply {
         setImageResource(R.drawable.ic_quote_open)
         contentDescription = service.getString(R.string.dictate)
+        background = pill()
     }
     private val mark = ImageView(service).apply {
         setImageResource(R.drawable.ic_quote_open)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val pen = PenLine(service).apply { contentDescription = service.getString(R.string.mic_notification) }
-    private val label = TextView(service).apply {
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-        gravity = Gravity.CENTER_VERTICAL
-        typeface = service.resources.getFont(R.font.schibsted_grotesk)
-        setPadding(8.dp(), 0, 4.dp(), 0)
-        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-    }
     private val cancel = ImageButton(service).apply {
         setImageResource(R.drawable.ic_close)
         contentDescription = service.getString(R.string.cancel)
+        background = null
         setOnClickListener { onCancel() }
     }
     private val end = ImageButton(service).apply {
+        background = pill()
         setOnClickListener { onMain() }
     }
-    /** What can still be done about what just happened. There is never more than two. */
-    private val actions = List(2) {
-        TextView(service).apply {
-            gravity = Gravity.CENTER
+
+    /** What is said on the bar, and what can still be done about what just happened: never more than two things. */
+    private inner class Words {
+        val label = TextView(service).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            textSize = TEXT_SIZE
-            typeface = Typeface.create(service.resources.getFont(R.font.schibsted_grotesk), Typeface.BOLD)
-            setPadding(12.dp(), 0, 12.dp(), 0)
+            gravity = Gravity.CENTER_VERTICAL
+            typeface = service.resources.getFont(R.font.schibsted_grotesk)
+            setPadding(8.dp(), 0, 4.dp(), 0)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val actions = List(2) {
+            TextView(service).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                textSize = TEXT_SIZE
+                typeface = Typeface.create(service.resources.getFont(R.font.schibsted_grotesk), Typeface.BOLD)
+                setPadding(12.dp(), 0, 12.dp(), 0)
+            }
+        }
+        val saying = Part(label)
+        val offers = actions.map { Part(it, pressable = true) }
+        val parts = offers + saying
+        val any get() = parts.any { it.shown }
+
+        fun fill(message: String?, choices: List<Pair<String, () -> Unit>>) {
+            // Whatever it still had is gone by now, or as good as.
+            for (part in parts) if (!part.shown) part.jump()
+            label.text = message.orEmpty()
+            label.fitText()
+            saying.shown = message != null
+            offers.forEachIndexed { i, offer ->
+                val choice = choices.getOrNull(i)
+                actions[i].text = choice?.first
+                actions[i].textSize = TEXT_SIZE // The size of text may have been changed in Android's settings.
+                actions[i].setOnClickListener { choice?.second?.invoke() }
+                offer.shown = choice != null
+            }
+        }
+
+        fun leave() {
+            for (part in parts) part.shown = false
+            // They hold on to what they are about, such as a whole recording.
+            for (offer in offers) {
+                offer.view.setOnClickListener(null)
+                offer.view.isClickable = false
+            }
         }
     }
+
+    /** The words that are there now, and those from before, which may still be leaving. */
+    private var words = Words()
+    private var oldWords = Words()
+    private val button = Part(main, pressable = true)
+    /** The opening quote mark wherever it goes. Once the button is at rest, that has one of its own. */
+    private val quote = Part(mark, spoken = false)
+    private val writing = Part(pen)
+    private val cross = Part(cancel, pressable = true)
+    private val finish = Part(end, pressable = true)
+    private val parts = listOf(button, cross, quote, writing, finish) + words.parts + oldWords.parts
+    private val left = Spring()
+    private val right = Spring()
+    /** What the bar leaves free above and below: the button is a little lower. */
+    private val inset = Spring()
+    private val blend = Spring(near = 0.01f)
+    private val springs = listOf(left, right, inset, blend)
+
     internal val strip = Strip(service).apply {
         val high = BAR_HEIGHT.dp()
         addView(main, ViewGroup.LayoutParams(BUTTON_WIDTH.dp(), HEIGHT.dp()))
         addView(cancel, ViewGroup.LayoutParams(HEIGHT.dp(), HEIGHT.dp()))
         addView(mark, ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addView(pen, ViewGroup.LayoutParams(0, high))
-        addView(label, ViewGroup.LayoutParams(0, high))
         addView(end, ViewGroup.LayoutParams(END_WIDTH.dp(), HEIGHT.dp()))
-        for (action in actions) addView(action, ViewGroup.LayoutParams(0, high))
+        for (part in words.parts + oldWords.parts) addView(part.view, ViewGroup.LayoutParams(0, high))
         // A note has nothing to press, so all of it puts it away.
         setOnClickListener { onCancel() }
         accessibilityDelegate = object : View.AccessibilityDelegate() {
@@ -127,17 +181,33 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     }
 
     private var attached = false
-    val visible get() = attached
+    /** The keyboard is there. The bar can outlast it, to finish what it has to say. */
+    private var open = false
+    val visible get() = attached && open
     /** What the end of the bar offers, or null when it has no such end. */
     private var stage: End? = null
     /** There is only a message, which leaves by itself. */
     private var noting = false
-    /** There is something to say, instead of the pen writing. */
-    private var message = false
     private var problem = false
     private var offering = false
-    /** How far the bar has grown out of the button, from 0 to 1. */
-    private var opened = 1f
+    /** Where the bar will be once it stops moving. */
+    internal val whole = RectF()
+    private var moving = false
+    private val still get() = springs.none { it.moving } && parts.none { it.moving }
+    private var steppedAt = 0L
+    private val frame = Runnable {
+        val now = AnimationUtils.currentAnimationTimeMillis()
+        val passed = now - steppedAt
+        steppedAt = now
+        step(passed)
+    }
+    /** The bar is only drawn by a test, without a window. */
+    private var drawnOnly = false
+    private val canMove get() = (attached || drawnOnly) && ValueAnimator.areAnimatorsEnabled()
+    /** The colors now, and those they change from and to. */
+    private var look: ButtonLook? = null
+    private var lookBefore: ButtonLook? = null
+    private var lookAfter: ButtonLook? = null
     private val expanded get() = stage != null || noting || offering
     private var keyboard = Rect()
 
@@ -159,22 +229,50 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     }
 
     fun show(keyboardBounds: Rect) {
+        open = true
+        val resized = keyboard.width() != keyboardBounds.width()
         keyboard = Rect(keyboardBounds)
-        fade()
-        colors()
+        colors(gently = false)
+        if (resized) arrange(gently = false)
         place()
-        if (!attached) {
-            windows.addView(strip, params)
-            attached = true
-        }
+        appear()
+        fade()
     }
 
     fun hide() {
-        if (attached) windows.removeView(strip)
-        attached = false
+        // Known already. What there is to say since then stays, but not over a password.
+        if (!open && allowed) return
+        open = false
         sighting.closed()
         holder = null
+        leave()
         fade()
+    }
+
+    private fun appear() {
+        if (attached) {
+            // It may have been on its way out.
+            strip.animate().cancel()
+            strip.alpha = 1f
+            return
+        }
+        strip.alpha = 1f
+        windows.addView(strip, params)
+        attached = true
+    }
+
+    /** The button goes with the keyboard. A bar that is still there fades away. */
+    private fun leave() {
+        if (!attached) return
+        if (!canMove || !expanded && !moving) return remove()
+        strip.animate().alpha(0f).setDuration(120).withEndAction(::remove)
+    }
+
+    private fun remove() {
+        strip.animate().cancel()
+        if (attached) windows.removeView(strip)
+        attached = false
+        settle()
     }
 
     /** The keyboard's window is about to slide in. Where the keyboard is in it was found out the last time. */
@@ -196,14 +294,14 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private fun attach(windowId: Int, retry: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
         val picture = picture ?: KeyboardPicture(service, BUTTON_WIDTH.dp(), HEIGHT.dp()) {
-            sighting.changed(it, covered = attached)
+            sighting.changed(it, covered = visible)
             fade()
         }.apply {
             view.setImageResource(R.drawable.ic_quote_open)
             show(allowed)
             picture = this
         }
-        colors()
+        paintPicture()
         placePicture()
         if (holder == windowId && !retry) return
         holder = windowId
@@ -219,6 +317,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     fun release() {
         hide()
+        remove()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) picture?.release()
         picture = null
     }
@@ -229,7 +328,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
      */
     private fun fade() {
         val leftToPicture = sighting.reliable || picture != null && Nook.isSliding(keyboard, screen())
-        main.alpha = if (leftToPicture && !expanded) 0f else 1f
+        if (!moving && !expanded) main.alpha = if (leftToPicture) 0f else 1f
     }
 
     private fun screen() = windows.currentWindowMetrics.bounds
@@ -240,14 +339,6 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     fun starting() {
         pen.clear()
         set(End.Finish)
-        if (!attached || !ValueAnimator.areAnimatorsEnabled()) return
-        ValueAnimator.ofFloat(0f, 1f).setDuration(220).apply {
-            interpolator = DecelerateInterpolator(2f)
-            addUpdateListener {
-                opened = it.animatedValue as Float
-                strip.grow(opened)
-            }
-        }.start()
     }
 
     fun listening() = pen.write()
@@ -275,72 +366,153 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         stage: End?, message: String? = null, problem: Boolean = false, noting: Boolean = false,
         choices: List<Pair<String, () -> Unit>> = emptyList(),
     ) {
+        val stageBefore = this.stage
         this.stage = stage
         this.noting = noting
-        this.message = message != null
         this.problem = problem
         offering = choices.isNotEmpty()
         // The screen would go off in the middle of a long dictation, and take the keyboard with it.
         params.flags = if (stage == End.Finish) params.flags or LayoutParams.FLAG_KEEP_SCREEN_ON else params.flags and LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
-        actions.forEachIndexed { i, view ->
-            val choice = choices.getOrNull(i)
-            view.visibility = if (choice == null) View.GONE else View.VISIBLE
-            view.text = choice?.first
-            view.textSize = TEXT_SIZE // The size of text may have been changed in Android's settings.
-            view.setOnClickListener { choice?.second?.invoke() }
-        }
-        fun View.showIf(shown: Boolean) {
-            visibility = if (shown) View.VISIBLE else View.GONE
-        }
-        main.showIf(stage == null && !noting)
+
+        if (words.any) words = oldWords.also { oldWords = words }
+        oldWords.leave()
+        words.fill(message, choices)
+        button.shown = stage == null && !noting
         // A problem has much to say, and a color of its own.
-        mark.showIf(noting || stage != null && !problem)
-        end.showIf(stage != null)
-        pen.showIf(stage != null && message == null)
-        label.showIf(message != null)
-        cancel.showIf(stage != null)
+        quote.shown = !problem
+        finish.shown = stage != null
+        writing.shown = stage != null && message == null
+        cross.shown = stage != null
         strip.isClickable = noting
-        if (stage != null) {
-            end.setImageResource(stage.icon)
+        if (stage != null && stage != stageBefore) {
+            setIcon(stage)
             end.contentDescription = service.getString(stage.description)
             end.isEnabled = stage != End.Working
         }
-        label.text = message.orEmpty()
-        label.fitText()
+
+        colors(gently = true)
+        arrange(gently = true)
+        if (open || expanded) {
+            // There may be something to say just after the keyboard closed.
+            if (expanded && allowed && !keyboard.isEmpty) appear()
+            place()
+        } else {
+            leave()
+        }
         fade()
-        colors()
-        place()
     }
 
-    private fun colors() {
+    private fun setIcon(stage: End) {
+        val icon = stage.icon?.let(service::getDrawable) ?: Dots(service)
+        val before = end.drawable?.let { if (it is TransitionDrawable) it.getDrawable(1) else it }
+        if (before == null || !finish.seen || !canMove) return end.setImageDrawable(icon)
+        end.setImageDrawable(
+            TransitionDrawable(arrayOf(before, icon)).apply {
+                for (i in 0..1) setLayerGravity(i, Gravity.CENTER)
+                isCrossFadeEnabled = true
+                startTransition(120)
+            },
+        )
+    }
+
+    /** What it takes to get from here to there, a frame at a time. */
+    internal fun step(milliseconds: Long) {
+        if (!moving) return
+        val seconds = milliseconds.coerceIn(0, 64) / 1000f
+        val pace = if (expanded) 27f else 36f // It closes a little faster.
+        for (spring in springs) spring.step(seconds, pace)
+        for (part in parts) part.step(seconds, pace)
+        if (still) return settle()
+        draw()
+        strip.postOnAnimation(frame)
+    }
+
+    private fun move() {
+        main.imageAlpha = 0
+        draw()
+        if (moving) return
+        moving = true
+        steppedAt = AnimationUtils.currentAnimationTimeMillis()
+        strip.postOnAnimation(frame)
+    }
+
+    /** Everything is where it should be. */
+    private fun settle() {
+        moving = false
+        strip.removeCallbacks(frame)
+        for (spring in springs) spring.jump()
+        for (part in parts) part.jump()
+        draw()
+        main.imageAlpha = 255
+        if (button.shown) mark.visibility = View.GONE
+        if (!expanded) strip.color = Color.TRANSPARENT
+        fade()
+    }
+
+    private fun draw() {
+        strip.bar.set(left.value, inset.value, right.value, BAR_HEIGHT.dp() - inset.value)
+        // These two go along with the ends of the bar.
+        cancel.translationX = left.value
+        end.translationX = right.value - (END_WIDTH + RIM).dp()
+        val before = lookBefore ?: return
+        val after = lookAfter ?: return
+        paint(if (blend.moving) before.mix(after, blend.value) else after)
+        strip.invalidate()
+    }
+
+    private fun plainLook() = ButtonLook.of(service, settings.buttonStyle, ButtonLook.isDark(service, settings))
+
+    private fun colors(gently: Boolean) {
         val dark = ButtonLook.isDark(service, settings)
-        val look = if (problem) ButtonLook.ofProblem(service, settings.buttonStyle, dark) else ButtonLook.of(service, settings.buttonStyle, dark)
-        fun pill(color: Int) = GradientDrawable().apply {
-            cornerRadius = BAR_HEIGHT.dp() / 2f
-            setColor(color)
+        val plain = if (problem) ButtonLook.ofProblem(service, settings.buttonStyle, dark) else ButtonLook.of(service, settings.buttonStyle, dark)
+        // The bar comes from the button and goes back to it, and so does the quote mark.
+        val after = plain.copy(bar = if (expanded) plain.bar else plain.button, mark = if (stage != null || noting) plain.mark else plain.onButton)
+        if (after == lookAfter) return
+        lookBefore = look ?: after
+        lookAfter = after
+        blend.jump(0f)
+        blend.target = 1f
+        if (!gently && !moving) settle()
+        paintPicture()
+    }
+
+    private fun paint(look: ButtonLook) {
+        if (look == this.look && strip.color == look.bar) return
+        this.look = look
+        fun ImageView.tint(color: Int) {
+            imageTintList = ColorStateList.valueOf(color)
         }
-        main.background = pill(look.button)
-        main.imageTintList = ColorStateList.valueOf(look.onButton)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) picture?.view?.apply {
-            val plain = ButtonLook.of(service, settings.buttonStyle, dark)
-            background = pill(plain.button)
-            imageTintList = ColorStateList.valueOf(plain.onButton)
+        main.background.setTint(look.button)
+        main.tint(look.onButton)
+        mark.tint(look.mark)
+        for (each in listOf(words, oldWords)) {
+            each.label.setTextColor(look.onBar)
+            for (action in each.actions) action.setTextColor(look.onBar)
         }
-        mark.imageTintList = ColorStateList.valueOf(look.mark)
-        label.setTextColor(look.onBar)
-        for (action in actions) action.setTextColor(look.onBar)
         pen.lineColor = look.onBar
         pen.penColor = look.mark
-        cancel.background = null
-        cancel.imageTintList = ColorStateList.valueOf(look.onBar)
-        end.background = pill(look.end)
-        end.imageTintList = ColorStateList.valueOf(look.onEnd)
-        strip.color = if (expanded) look.bar else Color.TRANSPARENT
+        cancel.tint(look.onBar)
+        end.background.setTint(look.end)
+        end.tint(look.onEnd)
+        strip.color = look.bar
+    }
+
+    private fun paintPicture() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        val look = plainLook()
+        picture?.view?.apply {
+            background = pill().apply { setTint(look.button) }
+            imageTintList = ColorStateList.valueOf(look.onButton)
+        }
+    }
+
+    private fun pill() = GradientDrawable().apply {
+        cornerRadius = HEIGHT.dp() / 2f
+        setColor(Color.WHITE)
     }
 
     private fun place() {
         if (keyboard.isEmpty) return
-        arrange()
         params.width = keyboard.width()
         params.x = keyboard.left
         params.y = settings.buttonOffset.second.dp() + top(keyboard) - RIM.dp()
@@ -351,7 +523,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     /** Elsewhere on the strip, the keyboard gets the taps. */
     private fun touch() {
-        strip.rootSurfaceControl?.setTouchableRegion(Region(Rect().also(strip.full::roundOut)))
+        strip.rootSurfaceControl?.setTouchableRegion(Region(Rect().also(whole::roundOut)))
     }
 
     private fun placePicture() {
@@ -367,20 +539,23 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     /** For the tests, which have no windows. */
     internal fun arrange(keyboard: Rect) {
         this.keyboard = keyboard
-        arrange()
+        drawnOnly = true
+        arrange(gently = false)
     }
 
     /** Sizes the bar to what is on it, and puts everything in its place. */
-    private fun arrange() {
+    private fun arrange(gently: Boolean) {
         val rim = RIM.dp()
         val button = buttonLeft(keyboard.width())
-        val rest = RectF(button.toFloat(), rim.toFloat(), (button + BUTTON_WIDTH.dp()).toFloat(), (rim + HEIGHT.dp()).toFloat())
+        val inButton = (BUTTON_WIDTH.dp() - mark.drawable.intrinsicWidth) / 2
         if (!expanded) {
-            main.translationX = rest.left
-            return strip.show(rest, rest, 1f)
+            this.button.at(button)
+            quote.at(button + inButton)
+            return go(button, button + BUTTON_WIDTH.dp(), rim, gently)
         }
-        val shown = actions.filter { it.visibility == View.VISIBLE }
-        val words = if (message) label.textWidth() else 0
+        val message = words.saying.shown
+        val shown = words.offers.filter { it.shown }
+        val spoken = if (message) words.label.textWidth() else 0
         val before = when {
             stage != null -> if (problem) BESIDE_CANCEL.dp() else HEIGHT.dp() + mark.drawable.intrinsicWidth
             noting -> NOTE_START.dp() + mark.drawable.intrinsicWidth
@@ -389,42 +564,37 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         val after = if (stage != null) END_WIDTH.dp() + rim else if (noting) 3 * rim else rim
         val edge = MARGIN.dp() - rim
         val most = minOf(LONGEST.dp(), keyboard.width() - 2 * edge)
-        val width = minOf(most, maxOf(NORMAL.dp(), before + words + shown.sumOf { it.textWidth() } + after))
+        val width = minOf(most, maxOf(NORMAL.dp(), before + spoken + shown.sumOf { it.view.textWidth() } + after))
         // The button stays where it is, and the bar grows from there, as far as there is room.
-        val leftward = rest.centerX() > keyboard.width() / 2
+        val leftward = button + BUTTON_WIDTH.dp() / 2 > keyboard.width() / 2
         val left = (if (leftward) button + BUTTON_WIDTH.dp() + rim - width else button - rim)
             .coerceAtLeast(minOf(edge, button - rim))
             .coerceAtMost(maxOf(keyboard.width() - edge, button + BUTTON_WIDTH.dp() + rim) - width)
 
-        fun View.at(x: Int) {
-            translationX = (left + x).toFloat()
-        }
-        fun View.at(x: Int, until: Int) {
-            at(x)
-            layoutParams.width = maxOf(0, until - x)
-            requestLayout()
-        }
-        cancel.at(0)
-        mark.at(if (noting) NOTE_START.dp() else HEIGHT.dp())
-        pen.at(before, width - after)
-        end.at(width - after)
+        if (writing.shown) writing.at(left + before, left + width - after)
         // Beside a button on the right, everything is on the other side of it.
         val mirrored = leftward && offering
-        main.at(if (mirrored) width - rim - BUTTON_WIDTH.dp() else rim)
-        var from = if (mirrored) after else before
+        val beside = left + if (mirrored) width - rim - BUTTON_WIDTH.dp() else rim
+        if (this.button.shown) this.button.at(beside)
+        quote.at(if (this.button.shown) beside + inButton else left + if (noting) NOTE_START.dp() else HEIGHT.dp())
         var room = width - before - after
-        for (action in shown) {
-            val wide = minOf(action.textWidth(), room)
-            room -= wide
-            action.layoutParams.width = wide
-        }
-        label.at(from, from + room)
+        val widths = shown.map { minOf(it.view.textWidth(), room).also { wide -> room -= wide } }
+        var from = left + if (mirrored) after else before
+        if (message) words.saying.at(from, from + room)
         from += if (message || mirrored) room else 0
-        for (action in shown) {
-            action.at(from, from + action.layoutParams.width)
-            from += action.layoutParams.width
+        shown.forEachIndexed { i, action ->
+            action.at(from, from + widths[i])
+            from += widths[i]
         }
-        strip.show(rest, RectF(left.toFloat(), 0f, (left + width).toFloat(), BAR_HEIGHT.dp().toFloat()), opened)
+        go(left, left + width, 0, gently)
+    }
+
+    private fun go(from: Int, to: Int, inset: Int, gently: Boolean) {
+        left.target = from.toFloat()
+        right.target = to.toFloat()
+        this.inset.target = inset.toFloat()
+        whole.set(left.target, this.inset.target, right.target, BAR_HEIGHT.dp() - this.inset.target)
+        if (gently && canMove && !still) move() else settle()
     }
 
     /** Smaller rather than cut off, on a small screen or with large text. */
@@ -453,6 +623,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         }
 
         override fun onTouch(view: View, event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && !button.shown) return false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dragging = false
@@ -466,6 +637,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
                         start.first + ((event.rawX - downX) / density).toInt(),
                         start.second + ((event.rawY - downY) / density).toInt(),
                     )
+                    arrange(gently = false)
                     place()
                 }
                 MotionEvent.ACTION_UP -> {
