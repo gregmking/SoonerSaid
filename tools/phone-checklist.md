@@ -45,5 +45,5 @@ On each: the button is in a good place, can be held and dragged, opens the bar, 
 
 - [ ] With real keys, the main screen shows what is left at both services
 - [ ] A key without Speech to Text permission is reported
-- [ ] A used-up ElevenLabs account or a wrong key: "Groq stepped in"
+- [ ] A used-up ElevenLabs account or a wrong key: "Used Groq"
 - [ ] Two languages on the phone: switch in the middle of a sentence, and compare a few short phrases with one language
