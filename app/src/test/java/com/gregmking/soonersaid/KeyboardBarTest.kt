@@ -304,8 +304,7 @@ class KeyboardBarTest {
             bar.step(8)
         }
         bar.idle()
-        var steps = 0
-        while (bar.strip.bar != bar.whole && steps++ < 200) {
+        while (bar.strip.bar.width() > 72 * density) {
             assertTrue(opaque())
             bar.step(8)
         }

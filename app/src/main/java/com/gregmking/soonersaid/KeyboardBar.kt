@@ -156,7 +156,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private val inset = Spring()
     private val blend = Spring(near = 0.01f)
     private val springs = listOf(left, right, inset, blend)
-    /** Behind a button that is see-through, the bar has to go once it is as small as the button. */
+    /** Behind a button that is see-through, the bar has to go once it is nearly as small as the button. */
     private val cover = Fade()
 
     internal val strip = Strip(service).apply {
@@ -439,7 +439,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         val pace = if (expanded) 27f else 36f // It closes a little faster.
         for (spring in springs) spring.step(seconds, pace)
         for (part in parts) part.step(seconds, pace)
-        if (!left.moving && !right.moving) cover.step(seconds)
+        if (right.value - left.value < (BUTTON_WIDTH + 16).dp()) cover.step(seconds)
         if (still) return settle()
         draw()
         strip.postOnAnimation(frame)
