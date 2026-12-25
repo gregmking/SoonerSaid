@@ -115,16 +115,14 @@ class Nook {
 
 /**
  * Where the keyboard is, among all that its window takes taps for. Beside a keyboard that floats, that can be a strip along
- * the bottom of the screen, or something that pops up from a key. While it is dragged, and for a while after, it is
- * everything. Then it is still thought to be where it was [before].
+ * the bottom of the screen, or something that pops up from a key.
  */
-fun keyboardIn(taps: Region, screen: Rect, before: Rect?): Rect {
+fun keyboardIn(taps: Region): Rect {
     val bands = ArrayList<Rect>()
     val each = RegionIterator(taps)
     val band = Rect()
     while (each.next(band)) bands += Rect(band)
     val main = bands.maxByOrNull { it.width().toLong() * it.height() } ?: return Rect()
-    if (before != null && before.width() < main.width() && main.height() > screen.height() * 0.85f) return Rect(before)
     // A region comes in bands from top to bottom. Those of the keyboard touch, and are at least as wide as the largest.
     val found = Rect(main)
     fun belongs(it: Rect) = it.left <= main.left && it.right >= main.right

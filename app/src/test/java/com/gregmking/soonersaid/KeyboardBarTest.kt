@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Region
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -328,6 +329,35 @@ class KeyboardBarTest {
         RuntimeEnvironment.setQualifiers("w390dp-h844dp-port-420dpi")
         bar.show(Rect(-315, 1494, 1117, 2803), settled = false)
         assertEquals(before, place())
+        bar.release()
+    }
+
+    @Test fun `a floating keyboard is without the picture while it is dragged`() {
+        RuntimeEnvironment.setQualifiers("w844dp-h390dp-land-420dpi")
+        val (wide, high) = (844 * density).toInt() to (390 * density).toInt()
+        val floating = Rect(wide / 2, high / 8, wide - 50, high * 7 / 8)
+        fun told(taps: Rect) = bar.keyboardIn(Region(taps)).also { bar.show(it, settled = false) }
+        bar.idle()
+        told(floating)
+        bar.rest(floating)
+        assertFalse(bar.dragged)
+        // It shrinks with its app.
+        told(Rect(floating.left, floating.top, floating.right - 80, floating.bottom - 60))
+        assertFalse(bar.dragged)
+        told(floating)
+        val moved = Rect(floating).apply { offset(-300, 0) }
+        told(moved)
+        assertTrue(bar.dragged)
+        // Let go: its window takes all taps for a while.
+        assertEquals(moved, told(Rect(0, high / 12, wide, high)))
+        assertTrue(bar.dragged)
+        told(moved)
+        bar.rest(moved)
+        assertFalse(bar.dragged)
+        // The next time it opens, all the window's taps say nothing about a drag.
+        bar.hide()
+        assertEquals(moved, told(Rect(0, high / 12, wide, high)))
+        assertFalse(bar.dragged)
         bar.release()
     }
 

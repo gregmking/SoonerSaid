@@ -107,17 +107,14 @@ class NookTest {
     @Test fun `finds a keyboard that floats`() {
         val floating = Rect(1638, 146, 2635, 1096)
         val strip = Rect(162, 1213, 2800, 1260)
-        assertEquals(floating, keyboardIn(region(floating, strip), turned, null))
+        assertEquals(floating, keyboardIn(region(floating, strip)))
         // Something pops up beside it.
-        assertEquals(floating, keyboardIn(region(floating, strip, Rect(1044, 911, 2617, 1085)), turned, null))
-        // It is being dragged.
-        assertEquals(floating, keyboardIn(region(Rect(0, 108, 2800, 1260)), turned, floating))
+        assertEquals(floating, keyboardIn(region(floating, strip, Rect(1044, 911, 2617, 1085))))
     }
 
     @Test fun `finds a keyboard as wide as the screen`() {
         val docked = Rect(0, 1690, 1260, 2800)
-        assertEquals(docked, keyboardIn(region(docked), screen, null))
-        assertEquals(docked, keyboardIn(region(docked), screen, Rect(300, 1500, 1200, 2300)))
-        assertTrue(keyboardIn(Region(), screen, docked).isEmpty)
+        assertEquals(docked, keyboardIn(region(docked)))
+        assertTrue(keyboardIn(Region()).isEmpty)
     }
 }
