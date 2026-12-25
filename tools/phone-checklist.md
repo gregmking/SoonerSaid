@@ -11,7 +11,8 @@ version and keyboard next to anything that is off.
 - [ ] Three navigation buttons: the button sits just above the keyboard and covers no key
 - [ ] Landscape, a floating or one-handed keyboard, and a tablet or foldable if there is one
 - [ ] Android 15 or later: the button slides in and out as one with the keyboard, also when reopened at once, after turning
-      the phone, after a dictation, and after a password field. On older versions it comes and goes just after it
+      the phone, after a dictation, after a password field, and when an app opens with the keyboard after another app was
+      swiped away with it. On older versions it comes and goes just after it
 
 - [ ] The bar grows out of the button and shrinks back into it without a flicker, also when the keyboard is reopened right
       after, and with the button dragged to the right

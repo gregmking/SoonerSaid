@@ -66,8 +66,8 @@ class KeyboardPicture(private val service: AccessibilityService, width: Int, hei
 }
 
 /**
- * Where the keyboard is within its window. That stays the same while the window slides, but Android tells of the two at
- * different moments, so they are only compared once both have stopped.
+ * Where the keyboard is within its window. That stays the same while the window slides, or grows and shrinks with an app
+ * that opens or closes. But Android tells of the two at different moments, so they are only compared when both are at rest.
  */
 class Nook {
     /** Pixels from the top left of the window. Null until it is known. */
@@ -76,16 +76,24 @@ class Nook {
     private var width = 0
     private var height = 0
 
-    /** Returns whether everything stood still. Until then, with [guess], a window that is new is taken to be all keyboard. */
-    fun look(keyboard: Rect, window: Rect, screen: Rect, guess: Boolean): Boolean {
-        val still = !isSliding(keyboard, screen) && !isSliding(window, screen) && !keyboard.isEmpty && window.contains(keyboard)
+    /**
+     * [window] is where it is seen on the [screen], and [size] what it measures itself. [settled] means that nothing has
+     * moved for a while. Returns whether everything was at rest. Until then, with [guess], a window that is new is taken
+     * to be all keyboard.
+     */
+    fun look(keyboard: Rect?, window: Rect, size: Rect, screen: Rect, settled: Boolean, guess: Boolean): Boolean {
+        if (size.isEmpty) return false
+        val whole = window.width() == size.width() && window.height() == size.height() && !isSliding(window, screen)
+        // Only a keyboard as wide as its window shows by itself that it isn't shrunk.
+        val still = whole && keyboard != null && !keyboard.isEmpty && !isSliding(keyboard, screen) && window.contains(keyboard) &&
+            (settled || keyboard.width() == size.width())
         if (still) {
             this.keyboard = Rect(keyboard).apply { offset(-window.left, -window.top) }
-        } else if (this.keyboard == null || window.width() != width || window.height() != height) {
-            this.keyboard = if (guess) Rect(0, 0, window.width(), window.height()) else null
+        } else if (this.keyboard == null || size.width() != width || size.height() != height) {
+            this.keyboard = if (guess) Rect(0, 0, size.width(), size.height()) else null
         }
-        width = window.width()
-        height = window.height()
+        width = size.width()
+        height = size.height()
         return still
     }
 

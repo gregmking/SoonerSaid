@@ -10,6 +10,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings.Secure
 import android.text.InputType
@@ -236,7 +237,7 @@ class DictationService : AccessibilityService() {
             // Comes just before the keyboard starts to slide in. Android tells the rest once it has stopped.
             if (isKeyboard(event)) {
                 bar.opening(event.windowId)
-                find(event.windowId) { event.source }
+                find(event.windowId, null, settled = false) { event.source }
             }
             return
         }
@@ -245,7 +246,7 @@ class DictationService : AccessibilityService() {
         recheck?.cancel()
         recheck = scope.launch {
             delay(200)
-            updateBar()
+            updateBar(settled = true)
             tellNews()
         }
     }
@@ -269,16 +270,23 @@ class DictationService : AccessibilityService() {
         Secure.getString(contentResolver, Secure.DEFAULT_INPUT_METHOD).orEmpty().startsWith("${event.packageName}/")
 
     /** The keyboard is asked where its window is, which it may be too busy to say at once. */
-    private fun find(windowId: Int, content: () -> AccessibilityNodeInfo?) {
+    private fun find(windowId: Int, keyboard: Rect?, settled: Boolean, content: () -> AccessibilityNodeInfo?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
         scope.launch {
-            val frame = withContext(Dispatchers.IO) {
-                content()?.takeIf(AccessibilityNodeInfo::refresh)?.let { node -> Rect().also(node::getBoundsInScreen) }
+            val frame = Rect()
+            val size = Rect()
+            withContext(Dispatchers.IO) {
+                content()?.takeIf(AccessibilityNodeInfo::refresh)?.let { node ->
+                    node.getBoundsInScreen(frame)
+                    node.getBoundsInWindow(size)
+                }
             }
-            if (frame != null && !frame.isEmpty) bar.found(windowId, frame)
+            if (!frame.isEmpty) bar.found(windowId, keyboard, frame, size, settled)
         }
     }
 
-    private fun updateBar() {
+    /** It is [settled] when Android hasn't told of anything that moves for a while. */
+    private fun updateBar(settled: Boolean = false) {
         val bounds = Rect()
         val keyboard = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         keyboard?.getBoundsInScreen(bounds)
@@ -290,9 +298,9 @@ class DictationService : AccessibilityService() {
             // A keyboard that closes in the middle of a take leaves the bar where it was.
             bounds.isEmpty -> if (state == State.Idle) bar.hide()
             state == State.Idle && isPassword(field?.inputType ?: 0) -> bar.hide()
-            else -> bar.show(bounds)
+            else -> bar.show(bounds, settled)
         }
-        if (found != null && moved) find(found.first) { keyboard.root }
+        if (found != null && (moved || settled)) find(found.first, bounds, settled) { keyboard.root }
     }
 
     private fun pressed() {
