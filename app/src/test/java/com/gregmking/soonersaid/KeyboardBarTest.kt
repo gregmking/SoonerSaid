@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.widget.TextView
 import java.io.File
@@ -192,6 +194,30 @@ class KeyboardBarTest {
         }
     }
 
+    @Test fun `a slow double tap is one too, and nothing stays pressed`() {
+        var cancelled = 0
+        bar.onCancel = { cancelled++ }
+        layOut()
+        bar.starting()
+        layOut()
+        val cross = ArrayList<View>().also { bar.strip.findViewsWithText(it, service.getString(R.string.cancel), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.single()
+        fun touch(action: Int, down: Long) = cross.dispatchTouchEvent(MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 40f, 40f, 0))
+        val soon = SystemClock.uptimeMillis() + 300
+        ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+        touch(MotionEvent.ACTION_DOWN, soon)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        touch(MotionEvent.ACTION_UP, soon)
+        // Without a window, the click has to be made by hand.
+        cross.performClick()
+        assertEquals(0, cancelled)
+        cross.performClick()
+        assertEquals(1, cancelled)
+
+        cross.isPressed = true
+        bar.idle()
+        assertFalse(cross.isPressed)
+    }
+
     @Test fun `what leaves can't be pressed`() {
         layOut()
         var undone = 0
@@ -297,7 +323,12 @@ class KeyboardBarTest {
         bar.onMain = { main++ }
         bar.onCancel = { cancel++ }
         bar.idle(); press(R.string.dictate)
-        bar.starting(); press(R.string.stop); press(R.string.cancel)
+        bar.starting()
+        // A double tap on the button hits one of these.
+        press(R.string.stop); press(R.string.cancel)
+        assertEquals(1 to 0, main to cancel)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(400))
+        press(R.string.stop); press(R.string.cancel)
         bar.failed(""); press(R.string.retry)
         bar.note(""); bar.strip.performClick()
         assertEquals(3 to 2, main to cancel)

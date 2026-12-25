@@ -12,8 +12,10 @@ import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.TransitionDrawable
 import android.os.Build
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -67,6 +69,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         setImageResource(R.drawable.ic_quote_open)
         contentDescription = service.getString(R.string.dictate)
         background = pill()
+        foreground = pressed()
     }
     private val mark = ImageView(service).apply {
         setImageResource(R.drawable.ic_quote_open)
@@ -77,11 +80,13 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         setImageResource(R.drawable.ic_close)
         contentDescription = service.getString(R.string.cancel)
         background = null
-        setOnClickListener { onCancel() }
+        foreground = pressed()
+        setOnClickListener { if (!tooSoon()) press(onCancel) }
     }
     private val end = ImageButton(service).apply {
         background = pill()
-        setOnClickListener { onMain() }
+        foreground = pressed()
+        setOnClickListener { if (!tooSoon()) press(onMain) }
     }
 
     /** What is said on the bar, and what can still be done about what just happened: never more than two things. */
@@ -102,6 +107,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
                 textSize = TEXT_SIZE
                 typeface = Typeface.create(service.resources.getFont(R.font.schibsted_grotesk), Typeface.BOLD)
                 setPadding(12.dp(), 0, 12.dp(), 0)
+                foreground = pressed()
             }
         }
         val saying = Part(label)
@@ -193,6 +199,10 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     /** Where the bar will be once it stops moving. */
     internal val whole = RectF()
     private var moving = false
+    /** When the button was last tapped to dictate. */
+    private var startedAt = 0L
+    /** When a finger last came down on the cross or the end of the bar, until it is known what for. */
+    private var touchedAt: Long? = null
     private val still get() = springs.none { it.moving } && parts.none { it.moving }
     private var steppedAt = 0L
     private val frame = Runnable {
@@ -221,6 +231,11 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     init {
         main.setOnTouchListener(DragOrTap())
         main.setOnClickListener { onMain() } // also how TalkBack presses it
+        for (view in listOf(cancel, end)) view.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) touchedAt = event.downTime
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL) touchedAt = null
+            false
+        }
         // Every new window has to be told anew.
         strip.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) = touch()
@@ -324,11 +339,11 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     /**
      * The button isn't drawn where its picture is, or it would stay behind when the keyboard closes. Nor while the
-     * keyboard slides, which it can't keep up with. It still takes the taps.
+     * keyboard slides, which it can't keep up with. It still takes the taps, and shows itself while it is pressed.
      */
     private fun fade() {
         val leftToPicture = sighting.reliable || picture != null && Nook.isSliding(keyboard, screen())
-        if (!moving && !expanded) main.alpha = if (leftToPicture) 0f else 1f
+        if (!moving && !expanded) main.alpha = if (leftToPicture && !main.isPressed) 0f else 1f
     }
 
     private fun screen() = windows.currentWindowMetrics.bounds
@@ -338,6 +353,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     /** Not recording yet. */
     fun starting() {
         pen.clear()
+        startedAt = SystemClock.uptimeMillis()
         set(End.Finish)
     }
 
@@ -506,6 +522,24 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         }
     }
 
+    /** Shows that a button feels the finger. */
+    private fun pressed() = RippleDrawable(ColorStateList.valueOf(PRESSED), null, pill())
+
+    private fun press(then: () -> Unit) {
+        strip.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        then()
+    }
+
+    /**
+     * One of these two comes up right under the finger that opened the bar. A second tap of it was meant for the button. What
+     * counts is when the finger came down, as it may be slow to leave.
+     */
+    private fun tooSoon(): Boolean {
+        val at = touchedAt ?: SystemClock.uptimeMillis()
+        touchedAt = null
+        return stage == End.Finish && at - startedAt < 400
+    }
+
     private fun pill() = GradientDrawable().apply {
         cornerRadius = HEIGHT.dp() / 2f
         setColor(Color.WHITE)
@@ -630,6 +664,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
                     downX = event.rawX
                     downY = event.rawY
                     start = ((buttonLeft(keyboard.width()) / density).roundToInt() - MARGIN) to settings.buttonOffset.second
+                    view.drawableHotspotChanged(event.x, event.y)
+                    feel(true)
                     if (!expanded) view.postDelayed(pickUp, ViewConfiguration.getLongPressTimeout().toLong())
                 }
                 MotionEvent.ACTION_MOVE -> if (dragging) {
@@ -641,12 +677,21 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
                     place()
                 }
                 MotionEvent.ACTION_UP -> {
+                    feel(false)
                     view.removeCallbacks(pickUp)
                     if (!dragging && view.isEnabled) view.performClick()
                 }
-                MotionEvent.ACTION_CANCEL -> view.removeCallbacks(pickUp)
+                MotionEvent.ACTION_CANCEL -> {
+                    feel(false)
+                    view.removeCallbacks(pickUp)
+                }
             }
             return true
+        }
+
+        private fun feel(pressed: Boolean) {
+            main.isPressed = pressed
+            fade()
         }
     }
 
@@ -662,6 +707,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         const val BESIDE_CANCEL = 38 // where words start that follow the cross, whose button has room to spare
         const val NOTE_START = 16
         const val TEXT_SIZE = 15f
+        const val PRESSED = 0x40808080
         const val LIFT = 6 // the strip is 48 dp tall on some phones, 60 on others
     }
 }

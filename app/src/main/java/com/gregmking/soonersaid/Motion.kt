@@ -83,7 +83,14 @@ class Part<out V : View>(val view: V, private val pressable: Boolean = false, pr
             fade.shown = shown
             if (shown) view.visibility = View.VISIBLE
             // What is on its way out can't be pressed or read out.
-            if (pressable) view.isClickable = shown
+            if (pressable) {
+                view.isClickable = shown
+                if (!shown) {
+                    // The finger may still be on it, and nobody will tell when that leaves.
+                    view.cancelPendingInputEvents()
+                    view.isPressed = false
+                }
+            }
             if (spoken) view.importantForAccessibility =
                 if (shown) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
