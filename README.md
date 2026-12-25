@@ -43,8 +43,8 @@ There is nothing to configure. Say "new line", "new paragraph" or "scratch that"
 Both services have free plans with monthly or daily limits. Beyond those you pay them, not this app. The main screen shows
 what is left: your ElevenLabs credits, if the key may read your user account, and your Groq requests.
 
-It has been used so far on one phone, a Nothing Phone with Gboard. If the button sits wrong on yours, hold and drag it,
-and please [open an issue](https://github.com/gregmking/SoonerSaid/issues).
+It has been used so far on one phone, a Nothing Phone with Gboard. If the button sits wrong on yours,
+please [open an issue](https://github.com/gregmking/SoonerSaid/issues).
 
 ## Privacy
 

@@ -15,11 +15,11 @@ version and keyboard next to anything that is off.
       swiped away with it. It keeps its place in the keyboard while the app is swiped up, held, and in recent apps. On older versions it comes and goes just after it
 
 - [ ] The bar grows out of the button and shrinks back into it without a flicker, also when the keyboard is reopened right
-      after, and with the button dragged to the right
+      after
 - [ ] The keyboard's own keys beside the bar still work while it is open
 - [ ] Close the keyboard in the middle of a dictation, then finish: the copy icon shows, and leaves
 
-On each: the button is in a good place, can be held and dragged, opens the bar, and goes away with the keyboard.
+On each: the button is beside the arrow that hides the keyboard, covers no key, opens the bar, and goes away with the keyboard.
 
 ## Typing
 

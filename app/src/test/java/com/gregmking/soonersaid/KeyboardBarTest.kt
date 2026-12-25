@@ -124,9 +124,8 @@ class KeyboardBarTest {
         }
     }
 
-    @Test fun `grows out of the button, to the side with room`() {
-        for (keyboard in listOf(320, 390, 844)) for (offset in listOf(-40, 0, 60, 120, 250, 600)) for (state in states) {
-            settings.buttonOffset = offset to 0
+    @Test fun `grows out of the button, where there is room`() {
+        for (keyboard in listOf(240, 320, 390, 844)) for (state in states) {
             bar.idle()
             layOut(keyboard)
             val button = left
@@ -134,10 +133,32 @@ class KeyboardBarTest {
             layOut(keyboard)
             val where = "Keyboard $keyboard, button at $button, bar at $left, $width wide"
             assertTrue(where, left > -0.5f && left + width < keyboard + 0.5f)
-            // Where there is room for it, the button is at one of its ends.
-            val atEnd = abs(left - button) < 3 || abs(left + width - button - 56) < 3
-            assertTrue(where, atEnd || width > maxOf(button + 56, keyboard - button) - 20)
+            assertNear(where, 64f, button)
+            if (button + width < keyboard - 18) assertNear(where, button, left)
         }
+    }
+
+    @Test fun `stays clear of the keys`() {
+        fun place() = (bar.strip.layoutParams as WindowManager.LayoutParams).run { y..y + height }
+        fun at(top: Int, bottom: Int, width: Int = 390) = Rect(0, (top * density).toInt(), (width * density).toInt(), (bottom * density).toInt())
+        bar.idle()
+        val wide = at(500, 844).apply { right = service.resources.displayMetrics.widthPixels }
+        bar.show(wide, settled = true)
+        assertNear("Middle", 844 - 27f, (place().first + place().last) / 2 / density)
+        assertNear("Height", 48f, (place().last - place().first) / density)
+        // Below the keys there may be less room.
+        bar.fit((36 * density).toInt())
+        assertNear("Top", 844 - 38f, place().first / density)
+        assertTrue(place().last <= wide.bottom)
+        layOut()
+        assertNear("Button", 32f, bar.strip.getChildAt(0).height / density)
+        bar.fit((48 * density).toInt())
+        // It floats, with a row of its own.
+        val floating = at(300, 600, width = 332)
+        bar.show(floating, settled = true)
+        assertNear("Top", 600 - 48f, place().first / density)
+        assertTrue(place().last <= floating.bottom)
+        bar.release()
     }
 
     @Test @Config(qualifiers = "w320dp-h568dp", fontScale = 2f) fun `fits a small phone with large text`() {
@@ -165,25 +186,22 @@ class KeyboardBarTest {
     private val moments = states.filterIndexed { i, _ -> i !in listOf(2, 3, 4) } + listOf<KeyboardBar.() -> Unit>({ working() })
 
     @Test fun `moves from anything to anything, also when interrupted`() {
-        for (offset in listOf(0, 300)) {
-            settings.buttonOffset = offset to 0
+        layOut()
+        val goals = moments.map { it(bar); layOut(); seen() }
+        for (from in moments) for ((to, goal) in moments zip goals) {
+            bar.from()
             layOut()
-            val goals = moments.map { it(bar); layOut(); seen() }
-            for (from in moments) for ((to, goal) in moments zip goals) {
-                bar.from()
-                layOut()
-                val before = RectF(bar.strip.bar)
-                bar.to()
-                assertEquals("The bar jumped", before, bar.strip.bar)
-                move(1000)
-                assertEquals(goal, seen())
+            val before = RectF(bar.strip.bar)
+            bar.to()
+            assertEquals("The bar jumped", before, bar.strip.bar)
+            move(1000)
+            assertEquals(goal, seen())
 
-                bar.from()
-                move(70)
-                bar.to()
-                move(1000)
-                assertEquals(goal, seen())
-            }
+            bar.from()
+            move(70)
+            bar.to()
+            move(1000)
+            assertEquals(goal, seen())
         }
     }
 
@@ -214,8 +232,7 @@ class KeyboardBarTest {
             val own = Seen(button.translationX + (button.layoutParams.width - (quote as ImageView).drawable.intrinsicWidth) / 2, 1f)
             return if (quote in all || button !in all || (button as ImageView).imageAlpha == 0) all else all + (quote to own)
         }
-        for (offset in listOf(0, 300)) for ((i, from) in moments.withIndex()) for ((j, to) in moments.withIndex()) {
-            settings.buttonOffset = offset to 0
+        for ((i, from) in moments.withIndex()) for ((j, to) in moments.withIndex()) {
             bar.from()
             layOut()
             val first = look()
@@ -230,7 +247,7 @@ class KeyboardBarTest {
             }
             val last = frames.last()
             for ((n, frame) in frames.withIndex()) {
-                val where = "From $i to $j, button at $offset, frame $n"
+                val where = "From $i to $j, frame $n"
                 val (now, whole) = frame
                 assertTrue(where, abs(whole.left - edges.left) <= 0.12f * abs(last.second.left - bounds.left) + 1)
                 assertTrue(where, abs(whole.right - edges.right) <= 0.12f * abs(last.second.right - bounds.right) + 1)

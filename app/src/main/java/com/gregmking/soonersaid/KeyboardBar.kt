@@ -18,7 +18,6 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -27,7 +26,6 @@ import android.view.animation.AnimationUtils
 import android.widget.ImageButton
 import android.widget.ImageView
 import androidx.core.graphics.ColorUtils
-import kotlin.math.roundToInt
 
 /**
  * An opening quote mark in the strip under the keyboard, at the bottom left, where Android puts its "hide keyboard"
@@ -63,6 +61,10 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private val windows = service.getSystemService(WindowManager::class.java)
     private val density = service.resources.displayMetrics.density
     private fun Int.dp() = (this * density).toInt()
+
+    /** The height of the button, and of the bar around it. */
+    private var high = HEIGHT.dp()
+    private val barHigh get() = high + 2 * RIM.dp()
 
     private val main = ImageButton(service).apply {
         setImageResource(R.drawable.ic_quote_open)
@@ -113,15 +115,15 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private val cover = Fade()
 
     internal val strip = Strip(service).apply {
-        addView(main, ViewGroup.LayoutParams(BUTTON_WIDTH.dp(), HEIGHT.dp()))
-        addView(cancel, ViewGroup.LayoutParams(HEIGHT.dp(), HEIGHT.dp()))
+        addView(main, ViewGroup.LayoutParams(BUTTON_WIDTH.dp(), high))
+        addView(cancel, ViewGroup.LayoutParams(HEIGHT.dp(), high))
         addView(mark, ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        addView(pen, ViewGroup.LayoutParams(0, BAR_HEIGHT.dp()))
-        addView(end, ViewGroup.LayoutParams(END_WIDTH.dp(), HEIGHT.dp()))
-        addView(action, ViewGroup.LayoutParams(ACTION_WIDTH.dp(), HEIGHT.dp()))
+        addView(pen, ViewGroup.LayoutParams(0, barHigh))
+        addView(end, ViewGroup.LayoutParams(END_WIDTH.dp(), high))
+        addView(action, ViewGroup.LayoutParams(ACTION_WIDTH.dp(), high))
     }
     private val params = LayoutParams(
-        0, BAR_HEIGHT.dp(), LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        0, barHigh, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or
             LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
         PixelFormat.TRANSLUCENT,
@@ -192,7 +194,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private var allowed = true
 
     init {
-        main.setOnTouchListener(DragOrTap())
+        main.setOnTouchListener(::touched)
         main.setOnClickListener { onMain() } // also how TalkBack presses it
         for (view in listOf(cancel, end)) view.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) touchedAt = event.downTime
@@ -343,21 +345,40 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         fade()
     }
 
-    /** Puts the picture of the button in the keyboard's window, which measures [size] and was at [frame] a moment ago. */
-    fun found(windowId: Int, keyboard: Rect?, frame: Rect, size: Rect, settled: Boolean) {
+    /**
+     * Puts the picture of the button in the keyboard's window, which measures [size] and was at [frame] a moment ago.
+     * Below the keys, Android leaves a [row] this high for the arrow that hides the keyboard. Null if there is none.
+     */
+    fun found(windowId: Int, keyboard: Rect?, frame: Rect, size: Rect, row: Int?, settled: Boolean) {
         val screen = screen()
         // On its side, a keyboard may well float.
         val guess = !hasThreeButtons() && screen.height() > screen.width()
         val still = nook.look(keyboard.takeUnless { claimed }, frame, size, screen, settled, guess)
+        // A keyboard that floats has a row of its own.
+        if (still && keyboard != null) (row ?: if (isWide(keyboard)) null else ROW.dp())?.let(::fit)
         if (still && keyboard != null) rest(keyboard)
         if (nook.keyboard(screen()) != null) attach(windowId, retry = still && !sighting.reliable)
         fade()
     }
 
+    /** Makes the button and the bar fit a [row] this high, so that they stay clear of the keys. */
+    internal fun fit(row: Int) {
+        val high = (row - 2 * RIM.dp()).coerceIn(LEAST.dp(), HEIGHT.dp())
+        if (high == this.high) return
+        this.high = high
+        for (view in listOf(main, cancel, end, action, pen)) {
+            view.layoutParams = view.layoutParams.apply { height = if (view == pen) barHigh else high }
+        }
+        params.height = barHigh
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) picture?.resize(BUTTON_WIDTH.dp(), high)
+        arrange(gently = false)
+        place()
+    }
+
     /** Android keeps a note of every time this is done, so it isn't done more often than needed. */
     private fun attach(windowId: Int, retry: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-        val picture = picture ?: KeyboardPicture(service, BUTTON_WIDTH.dp(), HEIGHT.dp()) {
+        val picture = picture ?: KeyboardPicture(service, BUTTON_WIDTH.dp(), high) {
             sighting.changed(it, covered = visible)
             fade()
         }.apply {
@@ -525,7 +546,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     }
 
     private fun draw() {
-        strip.bar.set(left.value, inset.value, right.value, BAR_HEIGHT.dp() - inset.value)
+        strip.bar.set(left.value, inset.value, right.value, barHigh - inset.value)
         // These two go along with the ends of the bar.
         cancel.translationX = left.value
         end.translationX = right.value - (END_WIDTH + RIM).dp()
@@ -610,7 +631,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         placedOn = Rect(screen())
         params.width = keyboard.width()
         params.x = keyboard.left
-        params.y = settings.buttonOffset.second.dp() + top(keyboard) - RIM.dp()
+        params.y = top(keyboard) - RIM.dp()
         if (attached) windows.updateViewLayout(strip, params)
         touch()
         placePicture()
@@ -625,14 +646,13 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
         val within = nook.keyboard(screen())
         // First to its place, or it could be seen in the old one for a moment.
-        if (within != null) picture?.move(within.left + buttonLeft(within.width()), settings.buttonOffset.second.dp() + top(within))
+        if (within != null) picture?.move(within.left + buttonLeft(within.width()), top(within))
         // Where it was with the phone the other way up is no use here.
         picture?.show(allowed && within != null && !dragged)
     }
 
-    /** Where the button was dragged to may lie outside a keyboard that is narrower, such as after turning the phone. */
-    private fun buttonLeft(width: Int) =
-        (MARGIN + settings.buttonOffset.first).dp().coerceIn(RIM.dp(), maxOf(RIM.dp(), width - (BUTTON_WIDTH + RIM).dp()))
+    /** Beside the arrow that hides the keyboard, wherever there is room for that. */
+    private fun buttonLeft(width: Int) = minOf(START.dp(), width - (BUTTON_WIDTH + RIM).dp()).coerceAtLeast(RIM.dp())
 
     /** For the tests, which have no windows. */
     internal fun arrange(keyboard: Rect) {
@@ -656,20 +676,14 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         val edge = MARGIN.dp() - rim
         val width = minOf(keyboard.width() - 2 * edge, if (offering || problem) SHORT.dp() else WRITING.dp())
         // The button stays where it is, and the bar grows from there, as far as there is room.
-        val leftward = button + BUTTON_WIDTH.dp() / 2 > keyboard.width() / 2
-        val left = (if (leftward) button + BUTTON_WIDTH.dp() + rim - width else button - rim)
-            .coerceAtLeast(minOf(edge, button - rim))
-            .coerceAtMost(maxOf(keyboard.width() - edge, button + BUTTON_WIDTH.dp() + rim) - width)
+        val left = minOf(button - rim, keyboard.width() - edge - width)
 
         // All of it keeps its order while the left end moves, or one would slide over another.
         val away = this.left.value - left
         if (writing.shown) writing.at(left + before, left + width - after, away)
-        // Beside a button on the right, everything is on the other side of it.
-        val mirrored = leftward && offering
-        val beside = left + if (mirrored) width - rim - BUTTON_WIDTH.dp() else rim
-        if (this.button.shown) this.button.at(beside)
-        if (quote.shown) quote.at(if (this.button.shown) beside + inButton else left + HEIGHT.dp(), away)
-        if (offering) offer.at(left + if (mirrored) rim + CLOSER.dp() else before - CLOSER.dp(), away)
+        if (this.button.shown) this.button.at(left + rim)
+        if (quote.shown) quote.at(left + if (this.button.shown) rim + inButton else HEIGHT.dp(), away)
+        if (offering) offer.at(left + before - CLOSER.dp(), away)
         go(left, left + width, 0, gently)
     }
 
@@ -678,63 +692,44 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         left.target = from.toFloat()
         right.target = to.toFloat()
         this.inset.target = inset.toFloat()
-        whole.set(left.target, this.inset.target, right.target, BAR_HEIGHT.dp() - this.inset.target)
+        whole.set(left.target, this.inset.target, right.target, barHigh - this.inset.target)
         if (gently && canMove && !still) move() else settle()
     }
 
-    private fun top(keyboard: Rect) = if (hasThreeButtons()) keyboard.top - (HEIGHT + 4).dp() else keyboard.bottom - (HEIGHT + LIFT).dp()
+    /** At the height of the arrow, in the row below the keys. With three buttons there, above the keyboard. */
+    private fun top(keyboard: Rect): Int {
+        if (hasThreeButtons()) return keyboard.top - (HEIGHT + 4).dp()
+        val row = barHigh
+        // Android draws the arrow a little above the middle. A keyboard that floats has its own, in the middle.
+        val lift = if (isWide(keyboard)) row / 16 else 0
+        return keyboard.bottom - row / 2 - lift - high / 2
+    }
+
+    private fun isWide(keyboard: Rect) = keyboard.width() == screen().width()
 
     private fun hasThreeButtons() =
         windows.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0
 
-    /** A tap dictates. Holding picks the button up, to fit it to a phone or keyboard whose arrow sits elsewhere. */
-    private inner class DragOrTap : View.OnTouchListener {
-        private var dragging = false
-        private var downX = 0f
-        private var downY = 0f
-        private var start = 0 to 0
-        private val pickUp = Runnable {
-            dragging = true
-            main.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        }
-
-        override fun onTouch(view: View, event: MotionEvent): Boolean {
-            if (event.actionMasked == MotionEvent.ACTION_DOWN && !button.shown) return false
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    dragging = false
-                    downX = event.rawX
-                    downY = event.rawY
-                    start = ((buttonLeft(keyboard.width()) / density).roundToInt() - MARGIN) to settings.buttonOffset.second
-                    view.drawableHotspotChanged(event.x, event.y)
-                    feel(true)
-                    if (!expanded) view.postDelayed(pickUp, ViewConfiguration.getLongPressTimeout().toLong())
-                }
-                MotionEvent.ACTION_MOVE -> if (dragging) {
-                    settings.buttonOffset = Pair(
-                        start.first + ((event.rawX - downX) / density).toInt(),
-                        start.second + ((event.rawY - downY) / density).toInt(),
-                    )
-                    arrange(gently = false)
-                    place()
-                }
-                MotionEvent.ACTION_UP -> {
-                    feel(false)
-                    view.removeCallbacks(pickUp)
-                    if (!dragging && view.isEnabled) view.performClick()
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    feel(false)
-                    view.removeCallbacks(pickUp)
-                }
+    /** The button shows itself while it is pressed, in place of its picture. */
+    private fun touched(view: View, event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && !button.shown) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                view.drawableHotspotChanged(event.x, event.y)
+                feel(true)
             }
-            return true
+            MotionEvent.ACTION_UP -> {
+                feel(false)
+                if (view.isEnabled) view.performClick()
+            }
+            MotionEvent.ACTION_CANCEL -> feel(false)
         }
+        return true
+    }
 
-        private fun feel(pressed: Boolean) {
-            main.isPressed = pressed
-            fade()
-        }
+    private fun feel(pressed: Boolean) {
+        main.isPressed = pressed
+        fade()
     }
 
     private companion object {
@@ -746,9 +741,10 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         const val SHORT = 108 // of the bar, with two things on it: the button and an action, or the cross and the end
         const val HEIGHT = 44
         const val RIM = 2 // of the bar, around the button at its end
-        const val BAR_HEIGHT = HEIGHT + 2 * RIM
+        const val ROW = HEIGHT + 2 * RIM // below the keys, on most phones
+        const val LEAST = 28 // to be tapped at all
         const val MARGIN = 18 // clear of rounded screen corners
+        const val START = 64 // of the button, clear of the arrow
         const val PRESSED = 0x40808080
-        const val LIFT = 6 // the strip is 48 dp tall on some phones, 60 on others
     }
 }

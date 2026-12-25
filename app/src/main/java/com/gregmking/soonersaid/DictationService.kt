@@ -274,13 +274,16 @@ class DictationService : AccessibilityService() {
         scope.launch {
             val frame = Rect()
             val size = Rect()
+            var row: Int? = null
             withContext(Dispatchers.IO) {
                 content()?.takeIf(AccessibilityNodeInfo::refresh)?.let { node ->
                     node.getBoundsInScreen(frame)
                     node.getBoundsInWindow(size)
+                    if (settled) row = node.findAccessibilityNodeInfosByViewId(ARROW_ROW).firstOrNull { it.isVisibleToUser }
+                        ?.let { found -> Rect().also(found::getBoundsInWindow).height() }
                 }
             }
-            if (!frame.isEmpty) bar.found(windowId, keyboard, frame, size, settled)
+            if (!frame.isEmpty) bar.found(windowId, keyboard, frame, size, row, settled)
         }
     }
 
@@ -647,6 +650,8 @@ class DictationService : AccessibilityService() {
     companion object {
         private const val TAG = "SoonerSaid"
         private const val MAX_SECONDS = 600
+        /** Where Android puts the arrow that hides the keyboard. */
+        private const val ARROW_ROW = "android:id/input_method_navigation_bar_view"
         private const val TIME_TO_SEE = 2_500
         private const val TIME_TO_CHOOSE = 6_000
 
