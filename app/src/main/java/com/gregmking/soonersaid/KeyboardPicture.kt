@@ -51,6 +51,8 @@ class KeyboardPicture(private val service: AccessibilityService, width: Int, hei
     /** Pixels from the top left of the keyboard's window. */
     fun move(x: Int, y: Int) = change { setPosition(it, x.toFloat(), y.toFloat()).setLayer(it, 1) }
 
+    fun resize(width: Int, height: Int) = host.relayout(width, height)
+
     fun show(shown: Boolean) = change { setVisibility(it, shown) }
 
     fun release() {

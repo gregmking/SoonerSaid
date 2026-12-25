@@ -103,9 +103,4 @@ class Settings(context: Context) {
         val total = secondsThisMonth + seconds
         prefs.edit { putString("month", YearMonth.now().toString()); putInt("month_seconds", total) }
     }
-
-    /** Where the button was dragged to, in dp from its usual place. */
-    var buttonOffset: Pair<Int, Int>
-        get() = prefs.getInt("button_x", 0) to prefs.getInt("button_y", 0)
-        set(value) = prefs.edit { putInt("button_x", value.first); putInt("button_y", value.second) }
 }

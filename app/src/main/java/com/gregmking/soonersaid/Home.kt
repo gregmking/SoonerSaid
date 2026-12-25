@@ -213,5 +213,4 @@ fun StylePage(settings: Settings, back: () -> Unit) = SettingsPage("Button", bac
             }
         }
     }
-    Text("To move the button, hold it on your keyboard and drag.", color = p.soft)
 }
