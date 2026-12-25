@@ -256,6 +256,52 @@ class LiveTranscriberTest {
         assertEquals("See you then. Bye.", live.finish())
     }
 
+    /** "See you then." is settled in a pause. What the service would make of anything after that is "Yeah." */
+    private fun settleFirst() {
+        answers = { n -> committed(n - 1, if (n == 1) "See you then." else "Yeah.") }
+        live.open()
+        speak(20)
+        speak(3, level = 0.002f)
+        until("it is connected") { connections.isNotEmpty() && connections[0].audio.size() == recording.size }
+        connections[0].socket.send(partial("See you then", 0.95).toString())
+        until("it is shown") { texts.isNotEmpty() }
+        speak(1, level = 0.002f)
+        until("it is settled") { live.settled.text == "See you then." }
+    }
+
+    @Test fun `a faint noise after the last word is not made into one`() = runBlocking {
+        settleFirst()
+        for (level in listOf(0.004f, 0.0025f, 0.0035f, 0.0055f, 0.0085f, 0.0065f, 0.008f)) speak(1, level) // as measured on a phone
+        speak(1, level = 0.02f) // the tap
+        assertEquals("See you then.", live.finish())
+        assertEquals(1, connections[0].commits.size)
+        // Nor when the recording is sent again.
+        assertEquals(Settled("See you then.", recording.size), live.done)
+    }
+
+    @Test fun `a short last word right before the tap is kept`() = runBlocking {
+        settleFirst()
+        speak(3, level = 0.002f)
+        speak(1, level = 0.05f)
+        assertEquals("See you then. Yeah.", live.finish())
+    }
+
+    @Test fun `a last word the service heard is kept, however soft`() = runBlocking {
+        settleFirst()
+        speak(5, level = 0.003f)
+        connections[0].socket.send(partial("Yeah", 0.5).toString())
+        until("it is shown") { texts.last() == "See you then. Yeah" }
+        assertTrue(live.done.upTo < recording.size)
+        assertEquals("See you then. Yeah.", live.finish())
+    }
+
+    @Test(timeout = 60_000) fun `nothing is made of a long silence`() = runBlocking {
+        settleFirst()
+        speak(300, level = 0.002f)
+        until("it is settled") { live.settled.upTo == recording.size }
+        assertEquals("See you then.", live.finish())
+    }
+
     @Test fun `text so far is shown with what is settled`() {
         live.open()
         speak(20)

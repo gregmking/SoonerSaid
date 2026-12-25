@@ -32,7 +32,7 @@ class Budget(private val now: () -> Long) {
         return rest
     }
 
-    /** Whether a request that might turn out useless can be spared, and still leave room for the one that counts. */
+    /** Counts a request for [text] before the service does. */
     fun reserve(text: String) {
         val now = now()
         tokens = Limit((minOf(tokens.of, tokens.left + (now - at) * tokens.of / 60_000) - 2_000 - text.length / 2).coerceAtLeast(0), tokens.of)
@@ -40,6 +40,7 @@ class Budget(private val now: () -> Long) {
         at = now
     }
 
+    /** Whether a request that might turn out useless can be spared, and still leave room for the one that counts. */
     fun allowsGuess(text: String): Boolean {
         // Tokens come back evenly over a minute.
         val tokensLeft = minOf(tokens.of, tokens.left + (now() - at) * tokens.of / 60_000)

@@ -55,6 +55,13 @@ class CleanerTest {
         )
     }
 
+    @Test fun `an escaped answer is put right, unless that was dictated`() {
+        answer("AT&amp;T and Q&amp;A are fine.")
+        assertEquals("AT&T and Q&A are fine.", clean("AT&T and Q&A are fine"))
+        answer("Write &amp; there.")
+        assertEquals("Write &amp; there.", clean("write &amp; there"))
+    }
+
     @Test fun `remembers which key was refused, until it works`() {
         refuse(401)
         assertNull(clean("Buy milk."))

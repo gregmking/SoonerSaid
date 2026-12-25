@@ -59,7 +59,7 @@
     <string name="service_off_info">The keyboard button is turned off in Android’s settings. Turn it back on to dictate.</string>
     <string name="service_enable">Turn it on</string>
     <string name="service_disconnected">Offline</string>
-    <string name="service_disconnected_info">Android has enabled the button but its service hasn’t connected. Re-enable it in Accessibility.</string>
+    <string name="service_disconnected_info">The button is on, but Android isn’t running it. Turn it off and on again under Accessibility.</string>
     <string name="open_settings">Open settings</string>
     <string name="audio_blocked">Sooner Said isn’t allowed to use the microphone.</string>
     <string name="allow_audio">Allow it</string>

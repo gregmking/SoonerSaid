@@ -107,7 +107,7 @@ fun App(elevenLabs: String = ELEVENLABS) {
         Screen.Button -> AddButton(settingUp, ButtonLook.of(context, settings.buttonStyle, dark = false), { screen = Screen.Blocked }, ::next)
         Screen.Blocked -> Blocked(settingUp, ::back)
         Screen.Accounts -> Accounts(settings, ::next)
-        Screen.Try -> TryIt(settingUp, ::next)
+        Screen.Try -> TryIt(settingUp, connected, ::next)
         Screen.Home -> {
             val hitch = when {
                 !buttonOn -> Hitch.Button

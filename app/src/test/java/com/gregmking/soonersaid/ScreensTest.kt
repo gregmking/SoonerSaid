@@ -100,7 +100,7 @@ class ScreensTest {
     @Test @Config(qualifiers = "+night") fun buttonDark() = draw("setup3-dark") { AddButton(true, look, {}, {}) }
     @Test fun blocked() = draw("setup3b") { Blocked(true) {} }
     @Test fun accounts() = draw("setup4") { Accounts(settings) {} }
-    @Test fun tryIt() = draw("setup5") { TryIt(true) {} }
+    @Test fun tryIt() = draw("setup5") { TryIt(true, connected = true) {} }
 
     @Test @Config(qualifiers = "w320dp-h568dp", fontScale = 1.5f) fun smallPhoneLargeText() {
         draw("small") { AddButton(true, look, {}, {}) }

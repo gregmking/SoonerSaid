@@ -14,7 +14,7 @@ Android's backups and transfers to a new phone.
 
 Recordings are held in memory only while a dictation is being handled, or for a few seconds after you cancel one, so that
 you can undo that. One that couldn't be sent is saved in the app's private storage. It is sent when there is a connection
-again, and removed after successful processing or when you delete it under "Recent dictations". Pending recordings are removed on storage initialization after seven days. Canceling cannot recall audio or partial transcripts already transmitted.
+again, and removed after successful processing or when you delete it under "Recent dictations". Pending recordings are removed after seven days, the next time the app starts or tries to send them. Canceling cannot recall audio or partial transcripts already transmitted.
 
 The app writes how long each dictation took, and any errors, to Android's system log. It never logs what you said.
 

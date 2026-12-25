@@ -117,7 +117,7 @@ class Cleaner(
         // Half an answer would lose the rest of what was said.
         if (choice.optString("finish_reason") != "stop") throw Unusable("incomplete")
         if (choice.getJSONObject("message").opt("content") !is String) throw Unusable("missing text")
-        return plain(choice.getJSONObject("message").getString("content")).trim(' ')
+        return unescaped(plain(choice.getJSONObject("message").getString("content")), transcript).trim(' ')
     }
 
     private class Unusable(message: String) : IOException(message)
@@ -130,6 +130,13 @@ class Cleaner(
 
         /** These models like typesetters' spaces and hyphens, which look right but can't be searched for or dialed. */
         private fun plain(text: String) = text.replace('\u202F', ' ').replace('\u00A0', ' ').replace('\u2011', '-')
+
+        /** What goes to the model is escaped, and now and then it answers in kind. Someone may also have dictated just that. */
+        private fun unescaped(text: String, transcript: String) = ENTITIES.fold(text) { result, (entity, sign) ->
+            if (entity in transcript) result else result.replace(entity, sign)
+        }
+
+        private val ENTITIES = listOf("&lt;" to "<", "&gt;" to ">", "&amp;" to "&")
 
         /** What the model is asked, after the instructions. The reminder keeps it from answering. tools/evaluate.py sends the same. */
         fun message(transcript: String, terms: List<String>, place: Place) = listOf(

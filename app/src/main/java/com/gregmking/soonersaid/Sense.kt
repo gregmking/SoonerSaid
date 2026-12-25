@@ -24,7 +24,10 @@ object Sense {
     /** More words in a row than filler, a false start or a small correction takes. */
     private const val LONG_GAP = 6
 
-    fun words(text: String): List<String> = word.findAll(text).map { it.value.lowercase().replace("’", "'") }.toList()
+    fun words(text: String): List<String> = spans(text).map { it.second }
+
+    /** The words, each with where it starts. */
+    fun spans(text: String): List<Pair<Int, String>> = word.findAll(text).map { it.range.first to it.value.lowercase().replace("’", "'") }.toList()
 
     fun check(said: String, cleaned: String, terms: List<String> = emptyList()): Verdict {
         if (said == cleaned) return Verdict.Fine

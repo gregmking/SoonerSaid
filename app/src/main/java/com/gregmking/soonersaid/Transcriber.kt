@@ -74,10 +74,13 @@ class LiveTranscriber(
     private var sent = 0
     private var waiting = false
     /** The places where the text is to be settled that haven't been answered, and how many of them have been sent. */
-    private val commits = ArrayDeque<Int>()
+    private val commits = ArrayDeque<Commit>()
     private var commitsSent = 0
     private var lastCommit = 0
     private var finishing = false
+
+    /** Of a stretch where nothing was [spoken], what the service makes of it is a guess, such as "Yeah." */
+    private class Commit(val upTo: Int, val spoken: Boolean)
 
     // What is being heard.
     private val levels = VoiceLevels()
@@ -87,9 +90,16 @@ class LiveTranscriber(
     private var words = false
     private var seemsDone = false
 
+    /** Whether there is anything to settle. The first stretch always counts: there is no voice yet to compare it with. */
+    private val spoken get() = words || if (lastCommit == 0) sound else levels.spoken
+
     @get:Synchronized
     var settled = Settled()
         private set
+
+    /** The same, but past an end in which nothing was said. */
+    @get:Synchronized
+    val done get() = if (commits.isEmpty() && settled.upTo > 0 && settled.upTo == lastCommit && !spoken) settled.copy(upTo = recording.size) else settled
 
     /** The connection can be opened before this, and sound recorded: it is sent once this is called. */
     @Synchronized
@@ -142,7 +152,7 @@ class LiveTranscriber(
     suspend fun finish(): String {
         synchronized(this) {
             finishing = true
-            if (sound || words) {
+            if (spoken) {
                 // The service hangs up on a commit after less than 0.3 s of sound.
                 val missing = lastCommit + BYTES_PER_SECOND * 3 / 10 - recording.size
                 if (missing > 0) recording.pad(missing)
@@ -162,8 +172,10 @@ class LiveTranscriber(
     }
 
     private fun commit() {
+        val spoken = spoken
         lastCommit = recording.size
-        commits.addLast(lastCommit)
+        commits.addLast(Commit(lastCommit, spoken))
+        levels.next()
         sound = false
         words = false
         seemsDone = false
@@ -174,7 +186,7 @@ class LiveTranscriber(
     private fun send() {
         val textBefore = textBefore ?: return
         while (live && !waiting) {
-            val commit = commits.getOrNull(commitsSent)
+            val commit = commits.getOrNull(commitsSent)?.upTo
             val end = minOf(sent + BYTES_PER_SECOND, commit ?: recording.size)
             if (end == sent && commit != sent) return
             val message = JSONObject()
@@ -229,7 +241,7 @@ class LiveTranscriber(
                 val position = (message.optDouble("audio_position_seconds", 0.0) * SAMPLE_RATE).roundToInt() * 2
                 val from = (sessionStart + position).coerceIn(settled.upTo, recording.size)
                 // Receipt of audio alone does not prove a final transcript was delivered.
-                if (commits.firstOrNull()?.let { it <= from } == true) {
+                if (commits.firstOrNull()?.let { it.upTo <= from } == true) {
                     refused(IOException("Unconfirmed commit after resume"))
                     return
                 }
@@ -288,7 +300,8 @@ class LiveTranscriber(
             return
         }
         lastSegment = segment
-        settled = settled.and(message.optString("text"), commits.removeFirst())
+        val commit = commits.removeFirst()
+        settled = settled.and(if (commit.spoken) message.optString("text") else "", commit.upTo)
         commitsSent = maxOf(0, commitsSent - 1)
         completeIfDone()
     }

@@ -35,15 +35,20 @@ class History internal constructor(private val folder: File, private val vault: 
         if (legacy.exists() && !saidFile.exists() && _said.value.isNotEmpty()) write(_said.value)
         // Android stopped the app while it wrote these.
         aside.delete()
-        val expired = System.currentTimeMillis() - java.util.concurrent.TimeUnit.DAYS.toMillis(7)
-        recordings.listFiles { file -> file.extension == "part" || file.extension in setOf("pcm", "take") && file.lastModified() < expired }
-            ?.forEach(File::delete)
-        _unsent.value = list()
+        recordings.listFiles { file -> file.extension == "part" }?.forEach(File::delete)
+        expire()
         // A crash between the transcript rename and retiring the audio must not send it twice.
         _unsent.value.filter { file -> _said.value.any { it.at == file.madeAt } }.forEach(::drop)
         // Up to version 1.1.0 there was room for one.
         val old = File(folder, "unsent.pcm")
         if (old.exists() && recordings.isReady() && old.renameTo(File(recordings, "${old.lastModified()}.pcm"))) _unsent.value = list()
+    }
+
+    /** Recordings are kept for a week. The button's service can run for longer than that. */
+    @Synchronized
+    fun expire(now: Long = System.currentTimeMillis()) {
+        list().filter { it.lastModified() < now - java.util.concurrent.TimeUnit.DAYS.toMillis(7) }.forEach(File::delete)
+        _unsent.value = list()
     }
 
     @Synchronized

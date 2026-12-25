@@ -106,7 +106,24 @@ class Recording(initial: ByteArray = byteArrayOf(), length: Int = initial.size) 
 internal class VoiceLevels {
     private var peak = 0f
     private var quiet = 0
+    private var loudest = 0f
+    /** Of this stretch, how many tenths of a second may be a soft voice, and whether any is surely a voice. */
+    private var soft = 0
+    private var clear = false
+
+    /** Whether this stretch sounds like someone spoke, next to the voice so far. One soft tenth is more likely a tap or a click. */
+    val spoken get() = clear || soft >= 2
+
+    /** A new stretch begins. */
+    fun next() {
+        soft = 0
+        clear = false
+    }
+
     fun observe(level: Float): Int {
+        loudest = maxOf(loudest, level)
+        if (level > 0f && level >= loudest * 0.09f) soft++
+        if (level > 0f && level >= loudest * 0.25f) clear = true
         peak = maxOf(level, peak * 0.94f)
         quiet = if (level <= peak * 0.15f) quiet + 1 else 0
         return quiet

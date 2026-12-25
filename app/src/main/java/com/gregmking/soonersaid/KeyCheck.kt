@@ -2,6 +2,10 @@ package com.gregmking.soonersaid
 
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -28,6 +32,9 @@ class KeyCheck(
         Answer.Refused // It has characters no key has.
     }
 
+    /** Goes on with [key] after its screen is gone, or a key that was just pasted would be lost without a word. */
+    fun finish(key: String, save: (String) -> Unit) = unfinished.launch { if (ask(key) == Answer.Works) save(key) }
+
     private suspend fun ask(request: Request.Builder, key: String, limited: Answer = Answer.Works): Answer? = try {
         http.newCall(request.header(header, prefix + key).build()).reply()
         Answer.Works
@@ -41,6 +48,7 @@ class KeyCheck(
     }
 
     companion object {
+        private val unfinished by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
         private val http by lazy { OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build() }
         val elevenLabs = KeyCheck("ElevenLabs", "$ELEVENLABS/v1/user", "xi-api-key", speechUrl = "$ELEVENLABS/v1/speech-to-text")
         val groq = KeyCheck("Groq", "https://api.groq.com/openai/v1/models", "Authorization", "Bearer ")

@@ -29,7 +29,9 @@ class Outbox(
 
     /** Now, and a few times later when that fails. What is added meanwhile goes along. */
     fun send() {
-        if (busy || history.unsent.value.isEmpty()) return
+        if (busy) return
+        if (history.unsent.value.isNotEmpty()) history.expire()
+        if (history.unsent.value.isEmpty()) return
         tries?.cancel()
         tries = scope.launch {
             for (wait in waits) {

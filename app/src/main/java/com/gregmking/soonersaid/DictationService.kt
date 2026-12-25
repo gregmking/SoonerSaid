@@ -27,6 +27,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
+import androidx.annotation.WorkerThread
 import androidx.core.util.size
 import java.io.File
 import java.io.IOException
@@ -279,6 +280,9 @@ class DictationService : AccessibilityService() {
     }
 
     private var measured: Job? = null
+    /** The keyboard has to be looked up, or something changed while it was. */
+    private var again = false
+    private var againSettled = false
     private var displayId = -1
     private var pending = false
     private val frame = Choreographer.FrameCallback {
@@ -343,9 +347,14 @@ class DictationService : AccessibilityService() {
     }
 
     private fun unavailable() {
+        measured?.cancel()
+        leave()
+    }
+
+    /** No keyboard to be on, or none where the button belongs. */
+    private fun leave() {
         editor.invalidate()
         lastFound = null
-        measured?.cancel()
         if (bar.visible) timing("hide")
         bar.hide()
         when (state) {
@@ -369,67 +378,104 @@ class DictationService : AccessibilityService() {
         }
     }
 
+    /** The open keyboard as Android describes it. The [row] is where the arrow that hides it is, if that was asked for. */
+    private class Found(val window: AccessibilityWindowInfo, val keys: Rect) {
+        val identity = window.id to keys
+        var frame: Rect? = null
+        val inWindow = Rect()
+        var row: Rect? = null
+    }
+
+    /**
+     * Null when no keyboard is open. Never on the main thread: right after the service is switched on, Android can take five
+     * seconds to answer. Unless [settled], it asks no more than it has to about the keyboard that is [known].
+     */
+    @WorkerThread
+    private fun look(known: Pair<Int, Rect>?, settled: Boolean): Found? {
+        val displays = windowsOnAllDisplays
+        val keyboard = (0 until displays.size).asSequence().flatMap { displays.valueAt(it).asSequence() }
+            .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }.singleOrNull() ?: return null
+        val found = Found(keyboard, keyboardIn(Region().also(keyboard::getRegionInScreen)))
+        if (found.keys.isEmpty) return null
+        if (found.identity == known && !settled) return found
+        val root = keyboard.root ?: return found
+        root.getBoundsInWindow(found.inWindow)
+        found.row = root.findAccessibilityNodeInfosByViewId(ARROW_ROW).firstOrNull { it.isVisibleToUser }
+            ?.let { Rect().also(it::getBoundsInWindow) }
+        found.frame = Rect().also(root::getBoundsInScreen)
+        return found
+    }
+
     private fun updateBar(settled: Boolean = false) {
         if (running !== this) return
         if (!eligible()) return unavailable()
-        val displays = windowsOnAllDisplays
-        val keyboard = (0 until displays.size).asSequence().flatMap { displays.valueAt(it).asSequence() }
-            .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }.singleOrNull() ?: return unavailable()
-        val keys = keyboardIn(Region().also(keyboard::getRegionInScreen))
-        if (keys.isEmpty) return unavailable()
-        if (displayId != keyboard.displayId) {
-            if (displayId >= 0) editor.invalidate()
-            val display = getSystemService(DisplayManager::class.java).getDisplay(keyboard.displayId) ?: return unavailable()
-            val context = try {
-                createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null)
-            } catch (_: RuntimeException) {
-                return unavailable()
-            }
-            bar.release()
-            createBar(context)
-            displayId = display.displayId
-            lastFound = null
-        }
-        val identity = keyboard.id to keys
-        if (lastFound != null && lastFound?.first != keyboard.id) editor.invalidate()
-        if (keys.width() < bar.strip.resources.displayMetrics.density * 180) return unavailable()
-        if (lastFound == identity && !settled && (bar.visible || measured?.isActive == true)) return
-        if (lastFound?.first != keyboard.id) bar.hide()
-        lastFound = identity
-        measured?.cancel()
+        // A question that Android is still answering can't be taken back. What changed meanwhile is asked after it.
+        again = true
+        againSettled = againSettled || settled
+        if (measured?.isActive == true) return
         measured = scope.launch {
-            val density = bar.strip.resources.displayMetrics.density
-            val area = withContext(Dispatchers.IO) {
-                try {
-                    val root = keyboard.root ?: return@withContext null
-                    val frame = Rect().also(root::getBoundsInScreen)
-                    val window = Rect().also(root::getBoundsInWindow)
-                    val floating = keys.width() < window.width() * 0.9f
-                    val row = root.findAccessibilityNodeInfosByViewId(ARROW_ROW).firstOrNull { it.isVisibleToUser }
-                        ?.let { Rect().also(it::getBoundsInWindow) }
-                    slot(keys, frame, window, row, density, floating)
-                } catch (_: RuntimeException) {
-                    null
+            while (again) {
+                val thorough = againSettled
+                again = false
+                againSettled = false
+                val known = lastFound.takeIf { bar.visible }
+                val found = withContext(Dispatchers.IO) {
+                    try {
+                        look(known, thorough)
+                    } catch (_: RuntimeException) {
+                        null
+                    }
                 }
-            }
-            if (lastFound != identity) return@launch
-            if (!eligible()) return@launch unavailable()
-            if (area == null) {
-                if (settled) unavailable() else if (recheck?.isActive != true) schedule()
-                return@launch
-            }
-            try {
-                val attaching = !bar.visible
-                bar.show(keyboard.id, area)
-                timing(if (attaching) "attach $area" else "layout $area")
-                if (recovery != null) bar.recover { resolveRecovery(insert = false) } else tellNews()
-            } catch (e: RuntimeException) {
-                Log.w(TAG, "Attachment failed: ${e.javaClass.simpleName}")
-                bar.release()
-                displayId = -1
-                unavailable()
+                if (eligible()) place(found, thorough) else leave()
             }
         }
+    }
+
+    private fun place(found: Found?, settled: Boolean) {
+        if (found == null) return leave()
+        if (displayId != found.window.displayId && !moveTo(found.window.displayId)) return leave()
+        val density = bar.strip.resources.displayMetrics.density
+        if (found.keys.width() < density * 180) return leave()
+        if (lastFound == found.identity && !settled && bar.visible) return
+        if (lastFound?.first != found.window.id) {
+            if (lastFound != null) editor.invalidate()
+            bar.hide()
+        }
+        lastFound = found.identity
+        val area = found.frame?.let {
+            slot(found.keys, it, found.inWindow, found.row, density, floating = found.keys.width() < found.inWindow.width() * 0.9f)
+        }
+        if (area == null) {
+            if (settled) leave() else if (recheck?.isActive != true) schedule()
+            return
+        }
+        try {
+            val attaching = !bar.visible
+            bar.show(found.window.id, area)
+            timing(if (attaching) "attach $area" else "layout $area")
+            if (recovery != null) bar.recover { resolveRecovery(insert = false) } else tellNews()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Attachment failed: ${e.javaClass.simpleName}")
+            bar.release()
+            displayId = -1
+            leave()
+        }
+    }
+
+    /** Whether there is now a bar for the display with this [id]. */
+    private fun moveTo(id: Int): Boolean {
+        if (displayId >= 0) editor.invalidate()
+        val display = getSystemService(DisplayManager::class.java).getDisplay(id) ?: return false
+        val context = try {
+            createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null)
+        } catch (_: RuntimeException) {
+            return false
+        }
+        bar.release()
+        createBar(context)
+        displayId = id
+        lastFound = null
+        return true
     }
 
     private fun pressed() {
@@ -557,8 +603,8 @@ class DictationService : AccessibilityService() {
         val refusal = current.refusal
         current.refusal = null
         try {
-            val settled = current.live.settled.takeIf { it.text.isNotBlank() } ?: Settled()
-            val transcript = withTimeoutOrNull(15_000) {
+            val settled = current.live.done.takeIf { it.text.isNotBlank() } ?: Settled()
+            val transcript = withTimeoutOrNull(15_000L + current.recording.size / 500) {
                 transcribe(current.speech, current.backup, current.recording, settled, refusal)
             } ?: throw java.io.InterruptedIOException()
             // The backup made up for it, but it is good to know.
@@ -590,14 +636,18 @@ class DictationService : AccessibilityService() {
     private suspend fun deliver(current: Take, transcript: String, trouble: Trouble? = null) {
         timing("transcript")
         val target = current.target.await()
-        val cleaned = withTimeoutOrNull(6_000) { current.cleanedUp(transcript, target.place) }
+        val cleaned = withTimeoutOrNull(6_000L + 2 * transcript.length) { current.cleanedUp(transcript, target.place) }
         timing("formatted")
         val text = target.place.constrain(if (transcript.isBlank()) "" else cleaned ?: transcript)
         settings.trouble = trouble ?: Trouble.GroqKey.takeIf { cleaned == null && transcript.isNotBlank() && cleaner.refused(settings.groqKey) }
         if (!target.secret && transcript.isNotBlank()) withContext(Dispatchers.IO) {
             val saved = current.saved
             if (saved == null) history.add(Said(System.currentTimeMillis(), text.ifBlank { transcript }, transcript.takeIf { it != text }))
-            else history.complete(saved, text.ifBlank { transcript }, transcript)
+            else try {
+                history.complete(saved, text.ifBlank { transcript }, transcript)
+            } catch (_: IOException) {
+                Log.w(TAG, "No room for the list of recent dictations") // Which is no reason not to type it.
+            }
         }
         current.typing = true
         val typed = if (text.isEmpty()) null else insert(target, text)
@@ -666,13 +716,20 @@ class DictationService : AccessibilityService() {
         val text = recovery ?: return
         val info = field ?: return
         if (!eligible() || !bar.visible) return
-        if (insert && (editor.composing || inputMethod?.currentInputConnection == null)) {
-            bar.haptic(HapticFeedbackConstants.REJECT)
-            return
+        if (!insert) {
+            clearRecovery()
+            return copy(text)
         }
-        clearRecovery()
-        if (insert) inputMethod?.currentInputConnection?.commitText(Place.of(info, null).constrain(text), 1, null)
-        else copy(text)
+        val epoch = editor.epoch
+        scope.launch {
+            val near = around()
+            if (recovery != text) return@launch // It was tapped twice.
+            val connection = inputMethod?.currentInputConnection
+            if (connection == null || editor.composing || editor.epoch != epoch) return@launch bar.haptic(HapticFeedbackConstants.REJECT)
+            clearRecovery()
+            val held = Place.of(info, near).constrain(text)
+            connection.commitText(if (near == null || Place.literal(info.inputType)) held else Tidy.fit(held, near.before, near.after), 1, null)
+        }
     }
 
     private fun undo(target: Target, typed: Typed) {

@@ -17,15 +17,12 @@ class MicService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val id = intent?.getIntExtra(ID, 0) ?: 0
-        val request = current
-        if (request == null || request.id != id) {
-            if (request == null) stopSelfResult(startId)
-            return START_NOT_STICKY
-        }
+        val request = current?.takeIf { it.id == id }
         if (intent?.action == STOP) {
-            request.finish()
+            if (request != null) request.finish() else if (current == null) stopSelfResult(startId)
             return START_NOT_STICKY
         }
+        // Android ends the app unless each start shows the notification, also when the take is already over.
         active = id
         val failure = try {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -43,8 +40,9 @@ class MicService : Service() {
         } catch (_: RuntimeException) {
             Trouble.Restricted
         }
-        request.ready(failure)
-        if (failure != null) stopSelfResult(startId)
+        request?.running = true
+        request?.ready(failure)
+        if (failure != null || request == null) stopSelfResult(startId)
         return START_NOT_STICKY
     }
 
@@ -57,7 +55,9 @@ class MicService : Service() {
         private const val CHANNEL = "dictation"
         private const val STOP = "finish"
         private const val ID = "capture"
-        private class Request(val id: Int, val finish: () -> Unit, val ready: (Trouble?) -> Unit)
+        private class Request(val id: Int, val finish: () -> Unit, val ready: (Trouble?) -> Unit) {
+            var running = false
+        }
         private var sequence = 0
         private var current: Request? = null
 
@@ -73,9 +73,10 @@ class MicService : Service() {
         }
 
         fun stop(context: Context) {
-            if (current == null) return
+            val request = current ?: return
             current = null
-            context.stopService(Intent(context, MicService::class.java))
+            // Still starting: it stops itself once it has shown its notification.
+            if (request.running) context.stopService(Intent(context, MicService::class.java))
         }
     }
 }

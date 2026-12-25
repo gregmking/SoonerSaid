@@ -61,6 +61,18 @@ class HistoryTest {
         assertFalse(File(taken.path + ".part").exists())
     }
 
+    @Test fun `a recording is dropped after a week, without a restart`() {
+        val history = History(folder, vault)
+        val day = 24 * 3_600_000L
+        val old = history.save(sound, 10 * day)!!
+        old.setLastModified(10 * day)
+        val new = history.save(sound, 15 * day)!!
+        new.setLastModified(15 * day)
+        history.expire(now = 18 * day)
+        assertEquals(listOf(new), history.unsent.value)
+        assertFalse(old.exists())
+    }
+
     @Test fun `a recording from an earlier version is taken along`() {
         File(folder, "unsent.pcm").writeBytes(sound.slice(0))
         assertEquals(1, History(folder, vault).unsent.value.size)

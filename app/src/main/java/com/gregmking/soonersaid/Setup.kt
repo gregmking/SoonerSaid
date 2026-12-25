@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -245,8 +246,14 @@ private fun Credential(initial: String, label: String, help: String, check: KeyC
     val value = state.text.toString().trim()
     var status by remember { mutableStateOf(help) }
     var invalid by remember { mutableStateOf(false) }
+    /** Typed, and not known to be good or bad yet. */
+    var unchecked by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(check) {
+        onDispose { unchecked?.let { key -> check.finish(key) { onChange(it) } } }
+    }
     LaunchedEffect(value, help) {
         invalid = false
+        unchecked = value.takeIf { validKey(it) && it != initial }
         status = help
         if (value.isEmpty()) return@LaunchedEffect
         if (!validKey(value)) {
@@ -256,7 +263,9 @@ private fun Credential(initial: String, label: String, help: String, check: KeyC
         }
         delay(700)
         status = resources.getString(R.string.key_check)
-        status = when (check.ask(value)) {
+        val answer = check.ask(value)
+        unchecked = null
+        status = when (answer) {
             KeyCheck.Answer.Works -> {
                 if (onChange(value)) {
                     saved = true
@@ -305,12 +314,22 @@ fun Entry(initial: String, label: String, help: String, lines: Int = 1, onChange
 }
 
 @Composable
-fun TryIt(settingUp: Boolean, done: () -> Unit) {
+fun TryIt(settingUp: Boolean, connected: Boolean, done: () -> Unit) {
+    val context = LocalContext.current
+    // Android needs a moment to start the service.
+    var lost by remember { mutableStateOf(false) }
+    LaunchedEffect(connected) {
+        if (!connected) delay(2_000)
+        lost = !connected
+    }
     val text = rememberTextFieldState()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val size = MaterialTheme.typography.bodyLarge.copy(color = Ink, fontSize = 20.sp, lineHeight = 28.sp)
     Page(Blue, Color.White, foot = {
+        if (lost) BigButton(stringResource(R.string.open_settings), color = Pink, onColor = Ink) {
+            context.startActivity(Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
         if (text.text.isEmpty()) QuietLink(if (settingUp) stringResource(R.string.skip) else stringResource(R.string.back), Modifier.fillMaxWidth(), Color.White, done)
         else BigButton(stringResource(R.string.done), color = Pink, onColor = Ink, onClick = done)
     }) {
@@ -330,7 +349,7 @@ fun TryIt(settingUp: Boolean, done: () -> Unit) {
             },
         )
         Spacer(Modifier.height(14.dp))
-        Text(stringResource(R.string.try_position), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(if (lost) R.string.service_disconnected_info else R.string.try_position), color = Color.White, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
