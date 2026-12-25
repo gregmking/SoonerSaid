@@ -12,8 +12,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONException
 import org.json.JSONObject
 
-/** A transcript, and whether the backup made it. */
-class Transcript(val text: String, val byBackup: Boolean = false)
+/** A transcript, and what was wrong with ElevenLabs if the backup made it. */
+class Transcript(val text: String, val problem: IOException? = null)
 
 /**
  * What [settled] doesn't have yet, from ElevenLabs, or from Groq when ElevenLabs won't or can't. Without a connection
@@ -25,7 +25,7 @@ suspend fun transcribe(speech: Speech, backup: GroqSpeech?, recording: Recording
 } catch (e: IOException) {
     if (backup == null || e !is HttpError && e !is InterruptedIOException) throw e
     try {
-        Transcript(backup.transcribe(speech, recording, settled), byBackup = true)
+        Transcript(backup.transcribe(speech, recording, settled), problem = e)
     } catch (_: IOException) {
         throw e // What is wrong with the first is what the user has to know.
     }

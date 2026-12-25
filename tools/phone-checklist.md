@@ -17,39 +17,38 @@ version and keyboard next to anything that is off.
 - [ ] The bar grows out of the button and shrinks back into it without a flicker, also when the keyboard is reopened right
       after, and with the button dragged to the right
 - [ ] The keyboard's own keys beside the bar still work while it is open
-- [ ] Close the keyboard in the middle of a dictation, then finish: "Copied, ready to paste" shows, and leaves
+- [ ] Close the keyboard in the middle of a dictation, then finish: the copy icon shows, and leaves
 
 On each: the button is in a good place, can be held and dragged, opens the bar, and goes away with the keyboard.
 
 ## Typing
 
 - [ ] WhatsApp, Gmail, Chrome's address bar, Google Docs, Slack: the text arrives once, in the right spot
-- [ ] A minute of rambling talk, with stumbles and a sentence said twice: those go, every other word stays, and **Exact
-      words** shows the same wording
+- [ ] A minute of rambling talk, with stumbles and a sentence said twice: those go, every other word stays
 - [ ] In the middle of a sentence, and over selected text
-- [ ] **Undo** takes it back and restores what was selected. **Exact words** replaces it
-- [ ] After typing something else, **Undo** changes nothing and says so
+- [ ] **Undo** takes it back and restores what was selected
+- [ ] After typing something else, **Undo** changes nothing, and the phone buzzes
 - [ ] No button in a password field, and a private browser tab adds nothing to "Recent dictations"
 
 ## Recording
 
 - [ ] Music pauses, and goes on afterwards
 - [ ] The screen stays on for longer than its usual timeout, and goes off normally afterwards
-- [ ] "1 minute left" shows after nine minutes, and the text arrives after ten
+- [ ] The phone buzzes after nine minutes, and the text arrives after ten
 - [ ] A call in the middle: what was said before it is typed
 - [ ] A Bluetooth headset is connected
 - [ ] Cancel, then **Undo**
 
 ## Without a connection
 
-- [ ] Airplane mode: it says "Saved", and the button works again after a few seconds
+- [ ] Airplane mode: the retry button shows, the main screen says why, and the button works again after a few seconds
 - [ ] Two recordings are waiting under "Recent dictations", also after a restart of the phone
-- [ ] Back online: both become text, and the bar says so
+- [ ] Back online: both become text, and the copy button shows
 - [ ] From Wi-Fi to mobile data in the middle of a sentence
 
 ## Services
 
 - [ ] With real keys, the main screen shows what is left at both services
 - [ ] A key without Speech to Text permission is reported
-- [ ] A used-up ElevenLabs account or a wrong key: "Used Groq"
+- [ ] A used-up ElevenLabs account or a wrong key: the text still comes, and the main screen says what is wrong
 - [ ] Two languages on the phone: switch in the middle of a sentence, and compare a few short phrases with one language

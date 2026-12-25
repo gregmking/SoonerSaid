@@ -24,11 +24,10 @@ class HistoryTest {
 
     @Test fun `the last ten dictations are still there after a restart`() {
         val history = History(folder)
-        for (i in 1L..12L) history.add(Said(i, "Text $i", "heard $i".takeIf { i % 2 == 0L }))
+        for (i in 1L..12L) history.add(Said(i, "Text $i"))
         val again = History(folder).said.value
         assertEquals(history.said.value, again)
         assertEquals((12L downTo 3L).toList(), again.map(Said::at))
-        assertEquals("heard 12" to null, again[0].heard to again[1].heard)
         history.clear()
         assertTrue(History(folder).said.value.isEmpty())
     }

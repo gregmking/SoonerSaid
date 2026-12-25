@@ -25,8 +25,8 @@ closing one. What you said appears in the text field, in your own words, properl
 - **Quick.** Speech is transcribed while you talk, so there is little left to do when you finish.
 - **Your languages.** With several on your phone, you can switch between them, also in the middle of a sentence.
 - **Your names and terms**, from a list you keep in the app.
-- **Nothing is lost.** Undo what was typed, or get your exact words back. The last ten dictations can be copied again, and a
-  recording made without a connection is sent when there is one.
+- **Nothing is lost.** Undo what was typed. The last ten dictations can be copied again, and a recording made without a
+  connection is sent when there is one.
 
 There is nothing to configure. Say "new line", "new paragraph" or "scratch that" when you need them.
 

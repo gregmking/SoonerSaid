@@ -311,7 +311,7 @@ class LiveTranscriberTest {
         val settled = Settled("The start.", BYTES_PER_SECOND)
         val groq = GroqSpeech("key", server.url("/groq").toString())
         val result = transcribe(speech(), groq, recording, settled)
-        assertEquals("The start. The rest." to true, result.text to result.byBackup)
+        assertEquals("The start. The rest." to 402, result.text to (result.problem as HttpError).code)
         assertEquals(listOf("/v1/speech-to-text", "/groq/audio/transcriptions"), asked.toList())
         // When ElevenLabs has already said no, it isn't asked again.
         transcribe(speech(), groq, recording, settled, HttpError(402, okhttp3.Headers.headersOf()))

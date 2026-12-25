@@ -55,6 +55,16 @@ class CleanerTest {
         )
     }
 
+    @Test fun `remembers which key was refused, until it works`() {
+        refuse(401)
+        assertNull(clean("Buy milk."))
+        assertTrue(cleaner.refused("key"))
+        assertFalse(cleaner.refused("another"))
+        answer("Buy milk.")
+        assertEquals("Buy milk.", clean("Buy milk."))
+        assertFalse(cleaner.refused("key"))
+    }
+
     @Test fun `an answer that isn't a cleanup is not used, and the second model gets a try`() {
         answer("Paris.")
         answer("Paris.")

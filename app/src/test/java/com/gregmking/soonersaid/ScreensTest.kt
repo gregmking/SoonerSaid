@@ -12,6 +12,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import java.io.File
+import java.io.IOException
+import java.net.SocketTimeoutException
+import okhttp3.Headers
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -61,19 +65,27 @@ class ScreensTest {
         for (model in Cleaner.MODELS) settings.setRequests("sample", model, Requests(100, 0, DAY, now, now + 600_000))
         draw("home-used-up") { Home(settings, null) {} }
     }
+    @Test fun homeTrouble() {
+        settings.trouble = Trouble.of(HttpError(401, Headers.headersOf()))
+        draw("home-trouble") { Home(settings, null) {} }
+        compose.onNodeWithText(Trouble.Key.about).assertIsDisplayed()
+    }
+    @Test fun `every trouble has its own words`() {
+        assertEquals(Trouble.entries.size, Trouble.entries.map(Trouble::about).toSet().size)
+        assertEquals(listOf(Trouble.Offline, Trouble.Service, Trouble.Limit), listOf(IOException(), SocketTimeoutException(), HttpError(429, Headers.headersOf())).map(Trouble::of))
+    }
     @Test fun homeOff() = draw("home-off") { Home(settings, Hitch.Button) {} }
     @Test fun homeNoKey() = draw("home-nokey") { Home(settings.apply { elevenLabsKey = "" }, Hitch.Key) {} }
     @Test fun recent() {
         val folder = File("build/recent").apply { deleteRecursively(); mkdirs() }
         val history = History(folder)
         history.add(Said(now - DAY, "Buy milk on the way home."))
-        history.add(Said(now, "Let’s meet Wednesday after lunch.", "Let’s meet Thursday, no, actually Wednesday after lunch."))
+        history.add(Said(now, "Let’s meet Wednesday after lunch."))
         history.save(Recording(ByteArray(80 * BYTES_PER_SECOND), 80 * BYTES_PER_SECOND), now)
         draw("recent") { RecentPage(history, {}) {} }
         compose.onNodeWithText("A recording of 1:20, waiting to be sent").assertIsDisplayed()
         compose.onNodeWithText("Delete").performClick()
         compose.onNodeWithText("A recording of 1:20, waiting to be sent").assertDoesNotExist()
-        compose.onNodeWithText("Copy exact words").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Clear the list").performScrollTo().performClick()
         assertTrue(history.said.value.isEmpty())
     }
