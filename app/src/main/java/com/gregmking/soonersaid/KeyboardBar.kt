@@ -226,6 +226,10 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private var picture: KeyboardPicture? = null
     private val sighting = Sighting()
     private val nook = Nook()
+    /** Nothing has moved for a while. */
+    private var settled = false
+    /** The keyboard when it was last seen at rest, and the screen it was on. */
+    private var atRest: Pair<Rect, Rect>? = null
     /** The window that was last given the picture, since the keyboard opened. */
     private var holder: Int? = null
     private var allowed = true
@@ -245,23 +249,40 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         })
     }
 
-    fun show(keyboardBounds: Rect) {
+    /** The keyboard is there, though maybe on its way. It is [settled] when it hasn't moved for a while. */
+    fun show(keyboardBounds: Rect, settled: Boolean) {
         open = true
-        // The keyboard is on its way out, or in. What is going on stays where it can be seen and stopped.
-        if (attached && (expanded || moving) && Nook.isSliding(keyboardBounds, screen())) return
+        val moved = keyboard != keyboardBounds
+        this.settled = settled || this.settled && !moved
+        // Before Android 15, there is no telling a keyboard at rest from one that is held halfway.
+        val rests = settled && !tellsRest && !Nook.isSliding(keyboardBounds, screen())
+        if (rests) atRest = Rect(keyboardBounds) to screen()
+        // What is going on stays where it can be seen and stopped, wherever the keyboard goes with its app.
+        if (attached && (expanded || moving) && moved && !rests) return
+        follow(keyboardBounds)
+        appear()
+        fade()
+    }
+
+    /** The keyboard is at rest, in its usual place. */
+    internal fun rest(keyboardBounds: Rect) {
+        atRest = Rect(keyboardBounds) to screen()
+        if (open && keyboard != keyboardBounds) follow(keyboardBounds)
+    }
+
+    private fun follow(keyboardBounds: Rect) {
         val resized = keyboard.width() != keyboardBounds.width()
         keyboard = Rect(keyboardBounds)
         colors(gently = false)
         if (resized) arrange(gently = false)
         place()
-        appear()
-        fade()
     }
 
     fun hide() {
         // Known already. What there is to say since then stays, but not over a password.
         if (!open && allowed) return
         open = false
+        settled = false
         sighting.closed()
         holder = null
         leave()
@@ -302,9 +323,10 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         fade()
     }
 
-    /** Puts the picture of the button in the keyboard's window, which was at [frame] a moment ago. */
-    fun found(windowId: Int, frame: Rect) {
-        val still = nook.look(keyboard, frame, screen(), guess = !hasThreeButtons())
+    /** Puts the picture of the button in the keyboard's window, which measures [size] and was at [frame] a moment ago. */
+    fun found(windowId: Int, keyboard: Rect?, frame: Rect, size: Rect, settled: Boolean) {
+        val still = nook.look(keyboard, frame, size, screen(), settled, guess = !hasThreeButtons())
+        if (still && keyboard != null) rest(keyboard)
         if (nook.keyboard != null) attach(windowId, retry = still && !sighting.reliable)
         fade()
     }
@@ -343,12 +365,15 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     /**
      * The button isn't drawn where its picture is, or it would stay behind when the keyboard closes. Nor while the
-     * keyboard slides, which it can't keep up with. It still takes the taps, and shows itself while it is pressed.
+     * keyboard moves, or may still move, which it can't keep up with. It still takes the taps, and shows itself while it
+     * is pressed.
      */
     private fun fade() {
-        val leftToPicture = sighting.reliable || picture != null && Nook.isSliding(keyboard, screen())
+        val leftToPicture = sighting.reliable || picture != null && !settled
         if (!moving && !expanded) main.alpha = if (leftToPicture && !main.isPressed) 0f else 1f
     }
+
+    private val tellsRest = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
 
     private fun screen() = windows.currentWindowMetrics.bounds
 
@@ -410,8 +435,11 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
             end.isEnabled = stage != End.Working
         }
 
-        // Tapped just as the keyboard left: the bar belongs where that was before it slid.
-        if (expanded && Nook.isSliding(keyboard, screen())) keyboard.offset(0, screen().bottom - keyboard.bottom)
+        // Tapped just as the keyboard left: the bar belongs where that was before it moved.
+        if (expanded) {
+            val usual = atRest?.takeIf { (_, on) -> on == screen() }?.first
+            if (usual != null) keyboard = Rect(usual) else if (Nook.isSliding(keyboard, screen())) keyboard.offset(0, screen().bottom - keyboard.bottom)
+        }
         colors(gently = true)
         arrange(gently = true)
         if (open || expanded) {
