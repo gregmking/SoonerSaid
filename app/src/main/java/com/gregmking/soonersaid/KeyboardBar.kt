@@ -410,6 +410,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
             end.isEnabled = stage != End.Working
         }
 
+        // Tapped just as the keyboard left: the bar belongs where that was before it slid.
+        if (expanded && Nook.isSliding(keyboard, screen())) keyboard.offset(0, screen().bottom - keyboard.bottom)
         colors(gently = true)
         arrange(gently = true)
         if (open || expanded) {

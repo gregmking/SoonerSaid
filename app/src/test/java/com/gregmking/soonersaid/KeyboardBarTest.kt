@@ -282,6 +282,14 @@ class KeyboardBarTest {
         assertEquals(before, place())
         bar.show(Rect(keyboard).apply { top -= 100; bottom -= 100 })
         assertEquals(before - 100, place())
+
+        // The keyboard was sliding already when the button was tapped.
+        bar.idle()
+        move(1000)
+        bar.show(Rect(keyboard).apply { offset(0, (300 * density).toInt()) })
+        assertTrue(place() > before)
+        bar.starting()
+        assertEquals(before, place())
         bar.release()
     }
 
