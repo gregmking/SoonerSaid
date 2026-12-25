@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.graphics.Region
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.ConnectivityManager
@@ -293,9 +294,10 @@ class DictationService : AccessibilityService() {
 
     /** It is [settled] when Android hasn't told of anything that moves for a while. */
     private fun updateBar(settled: Boolean = false) {
-        val bounds = Rect()
+        val taps = Region()
         val keyboard = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-        keyboard?.getBoundsInScreen(bounds)
+        keyboard?.getRegionInScreen(taps)
+        val bounds = bar.keyboardIn(taps)
         val found = keyboard?.takeUnless { bounds.isEmpty }?.let { it.id to bounds }
         val moved = found != lastFound
         lastFound = found

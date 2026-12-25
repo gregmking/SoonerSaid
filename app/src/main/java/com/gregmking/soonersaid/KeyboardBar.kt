@@ -276,6 +276,9 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         if (open && keyboard != keyboardBounds) follow(keyboardBounds)
     }
 
+    /** Where the keyboard is, among all that its window takes [taps] for. */
+    fun keyboardIn(taps: Region): Rect = screen().let { keyboardIn(taps, it, atRest[it]) }
+
     /** The screen has been turned. Where the keyboard is now is told later, when it has stopped moving. */
     fun turned() {
         if (placedOn != screen()) settled = false
@@ -340,13 +343,17 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     fun opening(windowId: Int) {
         sighting.reopened()
         holder = null
+        nook.opening()
         if (nook.keyboard(screen()) != null) attach(windowId, retry = false)
         fade()
     }
 
     /** Puts the picture of the button in the keyboard's window, which measures [size] and was at [frame] a moment ago. */
     fun found(windowId: Int, keyboard: Rect?, frame: Rect, size: Rect, settled: Boolean) {
-        val still = nook.look(keyboard, frame, size, screen(), settled, guess = !hasThreeButtons())
+        val screen = screen()
+        // On its side, a keyboard may well float.
+        val guess = !hasThreeButtons() && screen.height() > screen.width()
+        val still = nook.look(keyboard, frame, size, screen, settled, guess)
         if (still && keyboard != null) rest(keyboard)
         if (nook.keyboard(screen()) != null) attach(windowId, retry = still && !sighting.reliable)
         fade()

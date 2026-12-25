@@ -1,6 +1,7 @@
 package com.gregmking.soonersaid
 
 import android.graphics.Rect
+import android.graphics.Region
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -71,12 +72,49 @@ class NookTest {
         assertEquals(1528, nook.keyboard(screen)?.top)
     }
 
+    private val turned = Rect(0, 0, 2800, 1260)
+
     @Test fun `each way up has its own place`() {
         assertTrue(look(1690..2800, 162..2800))
-        val turned = Rect(0, 0, 2800, 1260)
         assertNull(nook.keyboard(turned))
-        assertTrue(nook.look(Rect(162, 146, 2800, 1260), Rect(162, 108, 2800, 1260), Rect(0, 0, 2638, 1152), turned, settled = true, guess = true))
-        assertEquals(Rect(0, 38, 2638, 1152), nook.keyboard(turned))
+        assertTrue(nook.look(Rect(1638, 146, 2635, 1096), Rect(162, 108, 2800, 1260), Rect(0, 0, 2638, 1152), turned, settled = true, guess = false))
+        assertEquals(Rect(1476, 38, 2473, 988), nook.keyboard(turned))
         assertEquals(atRest, nook.keyboard(screen))
+    }
+
+    @Test fun `each size of the window has its own place`() {
+        val inChrome = Rect(162, 108, 2800, 1260) to Rect(0, 0, 2638, 1152)
+        val inGoogle = Rect(0, 108, 2800, 1260) to Rect(0, 0, 2800, 1152)
+        fun look(keyboard: Rect?, app: Pair<Rect, Rect>) = nook.look(keyboard, app.first, app.second, turned, settled = keyboard != null, guess = false)
+        assertTrue(look(Rect(1638, 146, 2635, 1096), inChrome))
+        nook.opening()
+        // Only one is known, so that will be it.
+        assertEquals(1476, nook.keyboard(turned)?.left)
+        look(null, inGoogle)
+        assertNull(nook.keyboard(turned))
+        assertTrue(look(Rect(1622, 146, 2619, 1096), inGoogle))
+        nook.opening()
+        assertNull(nook.keyboard(turned))
+        look(null, inChrome)
+        assertEquals(1476, nook.keyboard(turned)?.left)
+    }
+
+    private fun region(vararg rects: Rect) = Region().apply { for (each in rects) op(each, Region.Op.UNION) }
+
+    @Test fun `finds a keyboard that floats`() {
+        val floating = Rect(1638, 146, 2635, 1096)
+        val strip = Rect(162, 1213, 2800, 1260)
+        assertEquals(floating, keyboardIn(region(floating, strip), turned, null))
+        // Something pops up beside it.
+        assertEquals(floating, keyboardIn(region(floating, strip, Rect(1044, 911, 2617, 1085)), turned, null))
+        // It is being dragged.
+        assertEquals(floating, keyboardIn(region(Rect(0, 108, 2800, 1260)), turned, floating))
+    }
+
+    @Test fun `finds a keyboard as wide as the screen`() {
+        val docked = Rect(0, 1690, 1260, 2800)
+        assertEquals(docked, keyboardIn(region(docked), screen, null))
+        assertEquals(docked, keyboardIn(region(docked), screen, Rect(300, 1500, 1200, 2300)))
+        assertTrue(keyboardIn(Region(), screen, docked).isEmpty)
     }
 }
