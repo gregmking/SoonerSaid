@@ -96,15 +96,21 @@ class Part<out V : View>(val view: V, private val pressable: Boolean = false, pr
                 if (shown) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
 
-    fun at(place: Int) {
+    /** What wasn't there yet comes in from [away]. */
+    fun at(place: Int, away: Float = 0f) {
+        if (!seen) x.jump(place + away)
         x.target = place.toFloat()
-        if (!seen) x.jump()
     }
 
-    fun at(place: Int, until: Int) {
-        at(place)
+    fun at(place: Int, until: Int, away: Float) {
+        at(place, away)
         view.layoutParams.width = max(0, until - place)
         view.requestLayout()
+    }
+
+    /** On its way out, it goes along with what is beside it. */
+    fun follow(distance: Float) {
+        if (seen && !shown) x.target += distance
     }
 
     fun step(seconds: Float, pace: Float) {

@@ -548,17 +548,20 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
             .coerceAtLeast(minOf(edge, button - rim))
             .coerceAtMost(maxOf(keyboard.width() - edge, button + BUTTON_WIDTH.dp() + rim) - width)
 
-        if (writing.shown) writing.at(left + before, left + width - after)
+        // All of it keeps its order while the left end moves, or one would slide over another.
+        val away = this.left.value - left
+        if (writing.shown) writing.at(left + before, left + width - after, away)
         // Beside a button on the right, everything is on the other side of it.
         val mirrored = leftward && offering
         val beside = left + if (mirrored) width - rim - BUTTON_WIDTH.dp() else rim
         if (this.button.shown) this.button.at(beside)
-        quote.at(if (this.button.shown) beside + inButton else left + HEIGHT.dp())
-        if (offering) offer.at(left + if (mirrored) rim + CLOSER.dp() else before - CLOSER.dp())
+        quote.at(if (this.button.shown) beside + inButton else left + HEIGHT.dp(), away)
+        if (offering) offer.at(left + if (mirrored) rim + CLOSER.dp() else before - CLOSER.dp(), away)
         go(left, left + width, 0, gently)
     }
 
     private fun go(from: Int, to: Int, inset: Int, gently: Boolean) {
+        for (part in listOf(quote, writing, offer)) part.follow(from - left.target)
         left.target = from.toFloat()
         right.target = to.toFloat()
         this.inset.target = inset.toFloat()
