@@ -289,11 +289,10 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         if (open && keyboard != keyboardBounds) follow(keyboardBounds)
     }
 
-    /** A keyboard that floats is as large as it was, but not where it was. One that shrinks with its app is not as large. */
+    /** A keyboard that is dragged goes to the side. One that shrinks with its app isn't as large, and one that closes goes down. */
     private fun isElsewhere(now: Rect): Boolean {
         val before = rested ?: return false
-        val screen = screen()
-        return now != before && now.width() < screen.width() && !Nook.isSliding(now, screen) && now.isAsLargeAs(before)
+        return now.left != before.left && now.width() < screen().width() && now.isAsLargeAs(before)
     }
 
     private fun Rect.isAsLargeAs(other: Rect) = width() == other.width() && height() == other.height()

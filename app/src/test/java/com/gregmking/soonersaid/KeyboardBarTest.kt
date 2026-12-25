@@ -344,6 +344,9 @@ class KeyboardBarTest {
         // It shrinks with its app.
         told(Rect(floating.left, floating.top, floating.right - 80, floating.bottom - 60))
         assertFalse(bar.dragged)
+        // It goes down as it closes.
+        told(Rect(floating).apply { offset(0, 20) })
+        assertFalse(bar.dragged)
         told(floating)
         val moved = Rect(floating).apply { offset(-300, 0) }
         told(moved)
