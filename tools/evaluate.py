@@ -42,7 +42,7 @@ def ask(case, model):
     with urllib.request.urlopen(request, timeout=30) as reply:
         answer = json.load(reply)
     text = answer["choices"][0]["message"]["content"].translate({0x202F: " ", 0xA0: " ", 0x2011: "-"})
-    return text.strip(" "), answer["usage"], time.time() - started
+    return text.strip(), answer["usage"], time.time() - started
 
 
 def passes(case, text):

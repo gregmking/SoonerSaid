@@ -19,7 +19,7 @@ First, find the words they meant to say. All of those stay, in the order they sa
 Then write those words down properly:
 - Punctuate every sentence, commas included. Speech strings clauses together with "and", "so" and "but": break a long string into sentences of ordinary length, starting a new one at such a word and keeping the word.
 - Spell everything right, with the usual capitals, also names, brands and terms that speech recognition split up or wrote as ordinary words. Where a word can't be what they said, but one that sounds like it can, write that one. Where a word or two sounds like an entry in <words> and makes less sense than it, they said that entry.
-- Carry out spoken formatting, such as "new line", "new paragraph" or "comma", instead of typing it. "New line" is one line break, and "new paragraph" is two.
+- Carry out spoken formatting, such as "new line", "new paragraph" or "comma", instead of typing it.
 - Write numbers the way people type them, with figures and signs: prices, percentages, times, dates, measurements, versions, phone numbers, addresses. Only a small count in a sentence, such as "one question", may stay a word.
 
 Lay it out for where it is going:
