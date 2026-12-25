@@ -555,7 +555,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         val mirrored = leftward && offering
         val beside = left + if (mirrored) width - rim - BUTTON_WIDTH.dp() else rim
         if (this.button.shown) this.button.at(beside)
-        quote.at(if (this.button.shown) beside + inButton else left + HEIGHT.dp(), away)
+        if (quote.shown) quote.at(if (this.button.shown) beside + inButton else left + HEIGHT.dp(), away)
         if (offering) offer.at(left + if (mirrored) rim + CLOSER.dp() else before - CLOSER.dp(), away)
         go(left, left + width, 0, gently)
     }
