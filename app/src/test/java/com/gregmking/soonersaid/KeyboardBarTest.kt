@@ -339,6 +339,29 @@ class KeyboardBarTest {
         assertFalse(inWindow)
     }
 
+    @Test fun `grows out of the button again when the keyboard comes back`() {
+        val keyboard = Rect(0, (500 * density).toInt(), (390 * density).toInt(), (844 * density).toInt())
+        bar.idle()
+        bar.show(keyboard, settled = true)
+        var undone = 0
+        bar.offer(KeyboardBar.Choice.Undo) { undone++ }
+        letPass(1000)
+        val full = bar.strip.bar.width()
+        bar.hide()
+        letPass(1000)
+        assertFalse(inWindow)
+
+        bar.show(keyboard, settled = true)
+        assertTrue(inWindow)
+        assertTrue(bar.strip.bar.width() < 72 * density)
+        letPass(1000)
+        assertEquals(full, bar.strip.bar.width(), 1f)
+        val undo = ArrayList<View>().also { bar.strip.findViewsWithText(it, service.getString(R.string.undo), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.single()
+        assertTrue(undo.performClick())
+        assertEquals(1, undone)
+        bar.release()
+    }
+
     @Test fun `stays where it is when the keyboard slides away`() {
         val keyboard = Rect(0, (500 * density).toInt(), (390 * density).toInt(), (844 * density).toInt())
         fun place() = (bar.strip.layoutParams as WindowManager.LayoutParams).y

@@ -142,6 +142,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private var offering = false
     /** What was offered last. */
     private var choice: Choice? = null
+    /** What it does. It holds on to what it is about, such as a whole recording, so it goes when the offer does. */
+    private var onAction: () -> Unit = {}
     /** Where the bar will be once it stops moving. */
     internal val whole = RectF()
     private var moving = false
@@ -203,8 +205,15 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         if (rests) atRest = Rect(keyboardBounds) to screen()
         // What is going on stays where it can be seen and stopped, wherever the keyboard goes with its app.
         if (attached && (expanded || moving) && moved && !rests) return
+        // The keyboard came back with the button on it. What else there is still to show grows out of that again.
+        val stage = stage
+        val choice = choice.takeIf { offering }
+        val then = onAction
+        val again = !attached && expanded
+        if (again) set(null)
         follow(keyboardBounds)
         appear()
+        if (again) set(stage, choice, then)
         fade()
     }
 
@@ -363,13 +372,15 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         writing.shown = stage != null && !problem
         cross.shown = stage != null
         offer.shown = choice != null
+        onAction = then
         if (choice != null) {
+            // It was tapped a moment ago, for something else.
+            if (!offer.seen) action.jumpDrawablesToCurrentState()
             if (choice != this.choice) action.change(service.getDrawable(choice.icon), offer)
             this.choice = choice
             action.contentDescription = service.getString(choice.description)
             action.setOnClickListener { press(then) }
         } else {
-            // It holds on to what it is about, such as a whole recording.
             action.setOnClickListener(null)
             action.isClickable = false
         }
