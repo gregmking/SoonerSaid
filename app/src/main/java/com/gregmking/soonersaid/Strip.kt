@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.ViewGroup
+import androidx.core.graphics.withClip
 
 /**
  * What the bar is drawn on: as wide as the keyboard, and see-through but for the bar. So the bar can change its size without
@@ -48,9 +49,6 @@ class Strip(context: Context) : ViewGroup(context) {
         canvas.drawRoundRect(bar, radius, radius, paint)
         shape.rewind()
         shape.addRoundRect(bar, radius, radius, Path.Direction.CW)
-        canvas.save()
-        canvas.clipPath(shape)
-        super.dispatchDraw(canvas)
-        canvas.restore()
+        canvas.withClip(shape) { super.dispatchDraw(canvas) }
     }
 }

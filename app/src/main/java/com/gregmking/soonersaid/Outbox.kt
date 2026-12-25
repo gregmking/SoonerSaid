@@ -75,7 +75,7 @@ class Outbox(
     /** Null when it's damaged, or was deleted a moment ago. */
     private suspend fun read(file: File) = withContext(Dispatchers.IO) {
         try {
-            Recording.read(file)
+            history.load(file)
         } catch (_: IOException) {
             null
         }

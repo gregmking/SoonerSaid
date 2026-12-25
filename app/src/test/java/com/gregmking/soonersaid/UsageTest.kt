@@ -18,7 +18,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [37])
 class UsageTest {
     private val server = MockWebServer()
     private val settings = Settings(RuntimeEnvironment.getApplication())
@@ -68,7 +68,7 @@ class UsageTest {
     }
 
     @Test fun `a key for speech only falls back to the phone's count`() {
-        settings.addSeconds(61)
+        settings.addSamples((61) * SAMPLE_RATE)
         for (body in listOf("missing_permissions", "insufficient_permissions")) {
             settings.noCredits = null
             reply(401, """{"detail":{"status":"$body"}}""")

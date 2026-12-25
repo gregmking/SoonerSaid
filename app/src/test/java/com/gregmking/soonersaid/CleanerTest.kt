@@ -21,7 +21,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [37])
 class CleanerTest {
     private val server = MockWebServer()
     private var time = 0L
@@ -34,7 +34,7 @@ class CleanerTest {
     @After fun stop() = server.close()
 
     private fun answer(text: String, vararg headers: Pair<String, String>) {
-        val body = JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", text))))
+        val body = JSONObject().put("choices", JSONArray().put(JSONObject().put("finish_reason", "stop").put("message", JSONObject().put("content", text))))
         server.enqueue(MockResponse.Builder().body(body.toString()).apply { headers.forEach { (name, value) -> addHeader(name, value) } }.build())
     }
 

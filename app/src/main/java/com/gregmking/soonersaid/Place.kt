@@ -4,7 +4,7 @@ import android.text.InputType
 import android.view.inputmethod.EditorInfo
 
 /** The text next to the cursor, and what is selected. */
-data class Around(val before: String, val after: String, val selected: String = "")
+data class Around(val before: String, val after: String, val selected: String = "", val offset: Int = -1)
 
 /** Where the text will go. The cleanup model reads this to fit its answer in; the app itself draws no conclusions from it. */
 data class Place(
@@ -15,7 +15,17 @@ data class Place(
     val field: String = "",
     val oneLine: Boolean = false,
 ) {
+    fun constrain(text: String) = if (oneLine) text.replace(Regex("""[\r\n\u2028\u2029]+"""), " ").trim() else text
+
     companion object {
+        fun literal(type: Int): Boolean = when (type and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_TEXT -> (type and InputType.TYPE_MASK_VARIATION) in listOf(
+                InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+                InputType.TYPE_TEXT_VARIATION_URI,
+            )
+            else -> true
+        }
+
         fun of(info: EditorInfo?, around: Around?) = Place(
             around?.before.orEmpty(), around?.after.orEmpty(), info?.let(::describe).orEmpty(), info != null && isOneLine(info),
         )

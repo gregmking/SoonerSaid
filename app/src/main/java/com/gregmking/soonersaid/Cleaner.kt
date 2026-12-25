@@ -6,13 +6,12 @@ import android.util.Log
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
-import okhttp3.Call
-import okhttp3.Callback
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -38,15 +37,6 @@ class Cleaner(
     /** Whether the service didn't accept [apiKey] the last time. */
     fun refused(apiKey: String) = refusedKey == apiKey
 
-    /** Opens the connection while the user is still talking, so the first request doesn't wait for it. */
-    fun warmUp(apiKey: String) {
-        val request = Request.Builder().url("$base/models").header("Authorization", "Bearer $apiKey").build()
-        http.newCall(request).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) = Unit
-            override fun onResponse(call: Call, response: Response) = response.close()
-        })
-    }
-
     fun allowsGuess(text: String) = models.first().second.allowsGuess(text)
 
     /** The text as it should be typed, or null when no model gave a usable answer. For a [guess], [allowsGuess] is asked first. */
@@ -55,6 +45,7 @@ class Cleaner(
         var doubtful: String? = null
         for ((model, budget) in models) {
             if (!budget.open || guess && !budget.allowsGuess(transcript)) continue
+            if (guess) budget.reserve(transcript)
             val answer = try {
                 ask(apiKey, model, budget, transcript, terms, place)
             } catch (e: HttpError) {
@@ -74,15 +65,19 @@ class Cleaner(
                 Log.w(TAG, "$model took too long")
                 continue
             } catch (e: IOException) {
-                Log.w(TAG, "Cleanup skipped: ${e.message}")
+                Log.w(TAG, "Cleanup skipped: ${e.javaClass.simpleName}")
                 return null
             } catch (_: JSONException) {
                 Log.w(TAG, "Unreadable reply from $model")
                 continue
             }
-            val verdict = Sense.check(transcript, answer, terms)
+            val verdict = withContext(Dispatchers.Default) {
+                if (Fidelity.preserves(transcript, answer, terms)) Sense.check(transcript, answer, terms) else Sense.Verdict.Wrong
+            }
             // Then the first answer it is: that is the better model's.
-            val agreed = doubtful?.takeIf { verdict == Sense.Verdict.Doubtful && Sense.agree(it, answer) }
+            val agreed = withContext(Dispatchers.Default) {
+                doubtful?.takeIf { verdict == Sense.Verdict.Doubtful && Sense.agree(it, answer) }
+            }
             if (verdict != Sense.Verdict.Fine && agreed == null) {
                 Log.i(TAG, "The answer of $model is $verdict")
                 if (verdict == Sense.Verdict.Doubtful && doubtful == null) doubtful = answer
@@ -90,7 +85,7 @@ class Cleaner(
             }
             Log.i(TAG, "Cleanup took ${SystemClock.elapsedRealtime() - started} ms")
             val text = agreed ?: answer
-            return if (place.oneLine) text.replace(Regex("\\s*\\n\\s*"), " ").trim() else text
+            return place.constrain(text)
         }
         return null
     }
@@ -120,7 +115,8 @@ class Cleaner(
         Requests.read(reply.headers, System.currentTimeMillis())?.let { onRequests(apiKey, model, it) }
         val choice = JSONObject(reply.body).getJSONArray("choices").getJSONObject(0)
         // Half an answer would lose the rest of what was said.
-        if (choice.optString("finish_reason") == "length") throw Unusable("it was cut off")
+        if (choice.optString("finish_reason") != "stop") throw Unusable("incomplete")
+        if (choice.getJSONObject("message").opt("content") !is String) throw Unusable("missing text")
         return plain(choice.getJSONObject("message").getString("content")).trim(' ')
     }
 
@@ -139,6 +135,6 @@ class Cleaner(
         fun message(transcript: String, terms: List<String>, place: Place) = listOf(
             "words" to terms.joinToString(", "), "field" to place.field, "before" to place.before, "after" to place.after,
             "transcript" to transcript,
-        ).filter { it.second.isNotBlank() }.joinToString("\n", postfix = "\n\nWrite down the transcript: their own words, cleaned up.") { (tag, text) -> "<$tag>$text</$tag>" }
+        ).filter { it.second.isNotBlank() }.joinToString("\n", postfix = "\n\nWrite down the transcript: their own words, cleaned up.") { (tag, text) -> "<$tag>${text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")}</$tag>" }
     }
 }

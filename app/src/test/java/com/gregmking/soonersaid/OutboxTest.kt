@@ -21,10 +21,11 @@ import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [37])
 class OutboxTest {
+    private val vault = Vault { javax.crypto.KeyGenerator.getInstance("AES").generateKey() }
     private val folder: File = Files.createTempDirectory("outbox").toFile()
-    private val history = History(folder)
+    private val history = History(folder, vault)
     private val sound = Recording(ByteArray(9), 9)
     /** When each recording that was tried was made. */
     private val tried = mutableListOf<Long>()

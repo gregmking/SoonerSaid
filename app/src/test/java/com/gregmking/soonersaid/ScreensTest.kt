@@ -29,8 +29,9 @@ import org.robolectric.annotation.GraphicsMode
 /** Opens every screen, and leaves a picture of each in build/screens. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w390dp-h844dp-420dpi")
+@Config(sdk = [37], qualifiers = "w390dp-h844dp-420dpi")
 class ScreensTest {
+    private val vault = Vault { javax.crypto.KeyGenerator.getInstance("AES").generateKey() }
     @get:Rule val compose = createComposeRule()
     private val settings = Settings(RuntimeEnvironment.getApplication())
     private val now = System.currentTimeMillis()
@@ -39,7 +40,7 @@ class ScreensTest {
         settings.elevenLabsKey = "sample"
         settings.groqKey = "sample"
         settings.dictionaryText = "Siobhan\nKubernetes\nA\nB\nC"
-        settings.addSeconds(41 * 60)
+        settings.addSamples((41 * 60) * SAMPLE_RATE)
         settings.credits = Credits("free", "free", 2_600, 10_000, now + 9 * DAY, 0, now)
         settings.setRequests("sample", Cleaner.MODELS[0], Requests(100, 82, DAY / 5, now))
         settings.setRequests("sample", Cleaner.MODELS[1], Requests(100, 100, 0, now))
@@ -68,7 +69,7 @@ class ScreensTest {
     @Test fun homeTrouble() {
         settings.trouble = Trouble.of(HttpError(401, Headers.headersOf()))
         draw("home-trouble") { Home(settings, null) {} }
-        compose.onNodeWithText(Trouble.Key.about).assertIsDisplayed()
+        compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(Trouble.Key.about)).assertIsDisplayed()
     }
     @Test fun `every trouble has its own words`() {
         assertEquals(Trouble.entries.size, Trouble.entries.map(Trouble::about).toSet().size)
@@ -78,7 +79,7 @@ class ScreensTest {
     @Test fun homeNoKey() = draw("home-nokey") { Home(settings.apply { elevenLabsKey = "" }, Hitch.Key) {} }
     @Test fun recent() {
         val folder = File("build/recent").apply { deleteRecursively(); mkdirs() }
-        val history = History(folder)
+        val history = History(folder, vault)
         history.add(Said(now - DAY, "Buy milk on the way home."))
         history.add(Said(now, "Let’s meet Wednesday after lunch."))
         history.save(Recording(ByteArray(80 * BYTES_PER_SECOND), 80 * BYTES_PER_SECOND), now)
@@ -104,7 +105,7 @@ class ScreensTest {
     @Test @Config(qualifiers = "w320dp-h568dp", fontScale = 1.5f) fun smallPhoneLargeText() {
         draw("small") { AddButton(true, look, {}, {}) }
         compose.onNodeWithText("Agree and open settings").assertIsDisplayed()
-        compose.onNodeWithText("Password fields are never read.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Fields marked as passwords", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     private companion object {

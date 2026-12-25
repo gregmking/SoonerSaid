@@ -3,56 +3,79 @@ package com.gregmking.soonersaid
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 
-/** Runs only while listening. Without a microphone foreground service, Android hands a background app silence. */
+/** All commands, including the notification action, belong to exactly one capture. Main thread only. */
 class MicService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
+    private var active = 0
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(R.string.mic_channel), NotificationManager.IMPORTANCE_LOW),
-        )
-        val notification = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_quote_open)
-            .setContentTitle(getString(R.string.mic_notification))
-            .build()
-        val callback = onResult
-        onResult = null
-        val started = try {
-            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-            true
-        } catch (_: RuntimeException) {
-            false
+        val id = intent?.getIntExtra(ID, 0) ?: 0
+        val request = current
+        if (request == null || request.id != id) {
+            if (request == null) stopSelfResult(startId)
+            return START_NOT_STICKY
         }
-        // No one is waiting: the take was cancelled before this ran.
-        if (!started || callback == null) stopSelf()
-        callback?.invoke(started)
+        if (intent?.action == STOP) {
+            request.finish()
+            return START_NOT_STICKY
+        }
+        active = id
+        val failure = try {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL, getString(R.string.mic_channel), NotificationManager.IMPORTANCE_LOW),
+            )
+            val stop = Intent(this, MicService::class.java).setAction(STOP).putExtra(ID, id)
+            val action = PendingIntent.getService(this, id, stop, PendingIntent.FLAG_IMMUTABLE)
+            val notification = Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_quote_open)
+                .setContentTitle(getString(R.string.mic_notification))
+                .addAction(Notification.Action.Builder(null, getString(R.string.stop), action).build())
+                .build()
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            null
+        } catch (_: RuntimeException) {
+            Trouble.Restricted
+        }
+        request.ready(failure)
+        if (failure != null) stopSelfResult(startId)
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        current?.takeIf { it.id == active }?.finish?.invoke()
+        super.onDestroy()
     }
 
     companion object {
         private const val CHANNEL = "dictation"
-        private var onResult: ((Boolean) -> Unit)? = null
+        private const val STOP = "finish"
+        private const val ID = "capture"
+        private class Request(val id: Int, val finish: () -> Unit, val ready: (Trouble?) -> Unit)
+        private var sequence = 0
+        private var current: Request? = null
 
-        /** Main thread only, as is [callback]. */
-        fun start(context: Context, callback: (Boolean) -> Unit) {
-            onResult = callback
+        fun start(context: Context, finish: () -> Unit, ready: (Trouble?) -> Unit) {
+            val request = Request(++sequence, finish, ready)
+            current = request
             try {
-                context.startForegroundService(Intent(context, MicService::class.java))
+                context.startForegroundService(Intent(context, MicService::class.java).putExtra(ID, request.id))
             } catch (_: RuntimeException) {
-                onResult = null
-                callback(false)
+                current = null
+                ready(Trouble.Restricted)
             }
         }
 
         fun stop(context: Context) {
-            // Still starting: it stops itself once it has shown its notification, which Android insists on.
-            if (onResult != null) onResult = null else context.stopService(Intent(context, MicService::class.java))
+            if (current == null) return
+            current = null
+            context.stopService(Intent(context, MicService::class.java))
         }
     }
 }

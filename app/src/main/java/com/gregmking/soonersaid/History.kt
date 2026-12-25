@@ -1,6 +1,9 @@
 package com.gregmking.soonersaid
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,11 +14,12 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** One dictation: the [text] as it was typed. */
-data class Said(val at: Long, val text: String)
+data class Said(val at: Long, val text: String, val original: String? = null)
 
 /** The last dictations, and recordings that are still to be sent. Both stay on this phone and out of its backups. */
-class History(private val folder: File) {
-    private val saidFile = File(folder, "recent.json")
+class History internal constructor(private val folder: File, private val vault: Vault) {
+    private val legacy = File(folder, "recent.json")
+    private val saidFile = File(folder, "recent.enc")
     private val aside = File(folder, "recent.json.part")
     private val recordings = File(folder, "unsent")
 
@@ -28,20 +32,38 @@ class History(private val folder: File) {
     val unsent: StateFlow<List<File>> = _unsent.asStateFlow()
 
     init {
+        if (legacy.exists() && !saidFile.exists() && _said.value.isNotEmpty()) write(_said.value)
         // Android stopped the app while it wrote these.
-        recordings.listFiles { file -> file.extension == "part" }?.forEach(File::delete)
+        aside.delete()
+        val expired = System.currentTimeMillis() - java.util.concurrent.TimeUnit.DAYS.toMillis(7)
+        recordings.listFiles { file -> file.extension == "part" || file.extension in setOf("pcm", "take") && file.lastModified() < expired }
+            ?.forEach(File::delete)
+        _unsent.value = list()
+        // A crash between the transcript rename and retiring the audio must not send it twice.
+        _unsent.value.filter { file -> _said.value.any { it.at == file.madeAt } }.forEach(::drop)
         // Up to version 1.1.0 there was room for one.
         val old = File(folder, "unsent.pcm")
         if (old.exists() && recordings.isReady() && old.renameTo(File(recordings, "${old.lastModified()}.pcm"))) _unsent.value = list()
     }
 
     @Synchronized
-    fun add(new: Said) = write((listOf(new) + _said.value).take(MOST))
+    fun add(new: Said) = write((listOf(new) + _said.value.filterNot { it.at == new.at }).take(MOST))
+
+    @Synchronized
+    fun complete(file: File, text: String, original: String): Boolean {
+        if (file !in _unsent.value) return false
+        if (text.isNotBlank() && !add(Said(file.madeAt, text, original.takeIf { it != text }))) {
+            throw IOException("Unable to persist recovered transcript")
+        }
+        drop(file)
+        return true
+    }
 
     @Synchronized
     fun clear() {
         _said.value = emptyList()
         // Deleted rather than written anew, which takes room.
+        legacy.delete()
         saidFile.delete()
         aside.delete()
     }
@@ -51,14 +73,25 @@ class History(private val folder: File) {
     fun save(recording: Recording, at: Long = System.currentTimeMillis()): File? {
         if (!recordings.isReady()) return null
         var name = at
-        while (File(recordings, "$name.pcm").exists()) name++
-        val file = File(recordings, "$name.pcm")
+        while (_unsent.value.any { it.madeAt == name } || _said.value.any { it.at == name }) name++
+        val file = File(recordings, "$name.take")
         return try {
-            recording.save(file)
+            recording.save(file, vault)
             _unsent.value = list()
             file.takeIf(File::exists)
         } catch (_: IOException) {
             null
+        }
+    }
+
+    suspend fun savePending(recording: Recording): File? {
+        var pending: File? = null
+        try {
+            withContext(Dispatchers.IO) { pending = save(recording) }
+            return pending
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            withContext(NonCancellable + Dispatchers.IO) { pending?.let(::drop) }
+            throw cancel
         }
     }
 
@@ -68,27 +101,36 @@ class History(private val folder: File) {
         _unsent.value = list()
     }
 
+    fun load(file: File): Recording? {
+        if (file !in unsent.value) return null
+        return Recording.read(file, vault)
+    }
+
     private fun File.isReady() = isDirectory || mkdirs()
 
-    private fun list() = recordings.listFiles { file -> file.extension == "pcm" }.orEmpty().sortedBy(File::madeAt)
+    private fun list() = recordings.listFiles { file -> file.extension in setOf("pcm", "take") }.orEmpty().sortedBy(File::madeAt)
 
     private fun read(): List<Said> = try {
-        val all = JSONArray(saidFile.readText())
-        List(all.length()) { i -> all.getJSONObject(i).run { Said(getLong("at"), getString("text")) } }
+        val all = JSONArray(if (saidFile.exists()) vault.decrypt(saidFile.readBytes(), "history").decodeToString() else legacy.readText())
+        List(all.length()) { i -> all.getJSONObject(i).run { Said(getLong("at"), getString("text"), optString("original").takeIf(String::isNotEmpty)) } }
     } catch (_: IOException) {
         emptyList()
     } catch (_: JSONException) {
         emptyList()
     }
 
-    private fun write(all: List<Said>) {
+    private fun write(all: List<Said>): Boolean {
         _said.value = all
-        val json = JSONArray(all.map { JSONObject().put("at", it.at).put("text", it.text) })
+        val json = JSONArray(all.map { JSONObject().put("at", it.at).put("text", it.text).put("original", it.original) })
         try {
-            aside.writeText(json.toString())
-            aside.renameTo(saidFile)
+            aside.writeBytes(vault.encrypt(json.toString().toByteArray(), "history"))
+            if (!aside.renameTo(saidFile)) return false
+            legacy.delete()
+            return true
         } catch (_: IOException) {
-            // Without room on the phone, they are there until the app stops.
+            return false
+        } finally {
+            aside.delete()
         }
     }
 
@@ -98,7 +140,7 @@ class History(private val folder: File) {
 
         /** The keyboard button and the app's screens look at the same one. */
         fun of(context: Context): History = shared ?: synchronized(this) {
-            shared ?: History(context.applicationContext.noBackupFilesDir).also { shared = it }
+            shared ?: History(context.applicationContext.noBackupFilesDir, Vault.of(context)).also { shared = it }
         }
     }
 }

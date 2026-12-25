@@ -11,4 +11,7 @@
     <string name="finishing">Finishing</string>
     <string name="undo">Undo</string>
     <string name="copy">Copy the text</string>
+    <string name="starting">Starting microphone</string>
+    <string name="insert_here">Insert dictation here</string>
+    <string name="discard">Dismiss dictation</string>
 </resources>

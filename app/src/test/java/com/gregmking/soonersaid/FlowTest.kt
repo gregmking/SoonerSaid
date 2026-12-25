@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 
 /** Moves through the app the way a person would. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w390dp-h844dp-420dpi")
+@Config(sdk = [37], qualifiers = "w390dp-h844dp-420dpi")
 class FlowTest {
     @get:Rule val compose = createComposeRule()
     private val settings = Settings(RuntimeEnvironment.getApplication())
@@ -53,8 +53,8 @@ class FlowTest {
 
     @Test fun minutesAddUp() {
         val before = settings.secondsThisMonth
-        settings.addSeconds(5)
-        settings.addSeconds(7)
+        settings.addSamples((5) * SAMPLE_RATE)
+        settings.addSamples((7) * SAMPLE_RATE)
         assertEquals(before + 12, settings.secondsThisMonth)
         assertTrue(settings.setUp)
     }

@@ -30,7 +30,7 @@ fun RecentPage(history: History, sendNow: () -> Unit, back: () -> Unit) = Settin
     val p = palette
     val said by history.said.collectAsState()
     val unsent by history.unsent.collectAsState()
-    Text("The last ${History.MOST} are kept on this phone, and left out of backups.")
+    Text("The last ${History.MOST} stay on this phone. Unsent recordings expire after seven days.")
     for (file in unsent) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val seconds = file.length() / BYTES_PER_SECOND
         Text("${date(file.madeAt)}, ${time(file.madeAt)}", color = p.soft, style = MaterialTheme.typography.bodyMedium)
@@ -41,7 +41,10 @@ fun RecentPage(history: History, sendNow: () -> Unit, back: () -> Unit) = Settin
     for (one in said) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("${date(one.at)}, ${time(one.at)}", color = p.soft, style = MaterialTheme.typography.bodyMedium)
         Text(one.text)
-        QuietLink("Copy") { context.copy(one.text) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            QuietLink("Copy") { context.copy(one.text) }
+            one.original?.let { original -> QuietLink("Copy original") { context.copy(original) } }
+        }
         HorizontalDivider(color = p.line)
     }
     if (said.isNotEmpty()) QuietLink("Clear the list", onClick = history::clear)
@@ -53,4 +56,6 @@ private fun Links(vararg links: Pair<String, () -> Unit>) = FlowRow(horizontalAr
 }
 
 fun Context.copy(text: String) =
-    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Dictation", text))
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Dictation", text).apply {
+        description.extras = android.os.PersistableBundle().apply { putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true) }
+    })

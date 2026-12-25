@@ -16,8 +16,9 @@ android {
 
     defaultConfig {
         applicationId = "com.gregmking.soonersaid"
-        // 33 is the first version that lets an accessibility service type through an input connection.
-        minSdk = 33
+        // Non-focusable SurfaceControlViewHost.LayoutParams.
+        minSdk = 37
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37
         // Bump versionName for each release; versionCode follows it (1.2.3 -> 10203), so updates install over it.
         versionName = "1.3.0"
@@ -80,6 +81,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
 
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.android.junit)
+    androidTestImplementation(libs.test.core)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)

@@ -13,67 +13,78 @@ class Recorder(
     /** The microphone stopped, or went silent because a call or another app has it. */
     private val onLost: () -> Unit,
 ) {
-    @Volatile private var running = false
-    private var worker: Thread? = null
+    @Volatile private var stopped = false
+    @Volatile private var worker: Thread? = null
+    @Volatile private var input: AudioRecord? = null
 
-    /** False when the microphone can't be opened. The caller has checked RECORD_AUDIO. */
     @SuppressLint("MissingPermission")
     fun start(): Boolean {
-        val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (stopped) return false
         val record = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, BYTES_PER_SECOND),
-            )
+            val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            if (minimum <= 0) return false
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, BYTES_PER_SECOND))
+        } catch (_: RuntimeException) { return false }
+        input = record
+        try {
+            if (stopped) return false
+            record.startRecording()
+            if (stopped || record.recordingState != AudioRecord.RECORDSTATE_RECORDING) return false
+            worker = thread(name = "dictation-audio") { read(record) }
+            return true
         } catch (_: RuntimeException) {
             return false
+        } finally {
+            if (worker == null) release(record)
         }
+    }
+
+    private fun read(record: AudioRecord) {
+        val buffer = ByteArray(BYTES_PER_SECOND / 10)
+        var total = 0
+        var silent = 0
         try {
-            record.startRecording()
-        } catch (_: IllegalStateException) {
-            // Checked just below.
-        }
-        if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-            record.release()
-            return false
-        }
-        running = true
-        worker = thread(name = "recorder") {
-            val chunk = ByteArray(BYTES_PER_SECOND / 10)
-            var silent = 0
-            // One chunk more after stop, so the end of the last word isn't cut off.
-            var last = false
-            while (!last) {
-                last = !running
-                val read = record.read(chunk, 0, chunk.size)
-                if (read <= 0) {
-                    if (running) onLost()
-                    break
+            while (!stopped && total < MAX_AUDIO) {
+                var used = 0
+                while (used < buffer.size && !stopped) {
+                    val n = record.read(buffer, used, buffer.size - used)
+                    if (n <= 0) break
+                    used += n
                 }
-                val pcm = chunk.copyOf(read)
-                val level = level(pcm)
-                onChunk(pcm, level)
-                silent = if (level == 0f) silent + 1 else 0
-                if (silent >= LOST_CHUNKS && running && record.activeRecordingConfiguration?.isClientSilenced == true) {
-                    silent = 0
-                    onLost()
-                }
+                if (used < 2) break
+                val pcm = buffer.copyOf(used and -2)
+                total += pcm.size
+                val volume = level(pcm)
+                onChunk(pcm, volume)
+                silent = if (volume == 0f) silent + 1 else 0
+                if (silent >= LOST_CHUNKS && record.activeRecordingConfiguration?.isClientSilenced == true) break
             }
-            runCatching { record.stop() }
-            record.release()
+        } catch (_: RuntimeException) {
+            // A disconnected input device can invalidate the recorder.
+        } finally {
+            release(record)
+            if (!stopped) onLost()
         }
-        return true
     }
 
-    /** Lets go of the microphone without waiting for it. */
-    fun stop() {
-        running = false
+    private fun release(record: AudioRecord) {
+        input = null
+        try { record.stop() } catch (_: IllegalStateException) { /* Already disconnected. */ }
+        record.release()
     }
 
-    /** Returns once the last chunk has been delivered, so for when something may still be being said. Takes up to two tenths of a second. */
+    fun stop() { stopped = true }
+
+    /** Drain the in-flight read before freezing the recording. Force a blocked HAL to return. */
     fun finish() {
         stop()
-        worker?.join(1000)
+        val thread = worker ?: return
+        thread.join(350)
+        if (thread.isAlive) {
+            try { input?.stop() } catch (_: IllegalStateException) { /* Released during the join. */ }
+            thread.join(350)
+        }
     }
 
     private fun level(pcm: ByteArray): Float {

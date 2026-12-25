@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -203,30 +203,36 @@ fun KeyboardEnd(dark: Boolean, modifier: Modifier = Modifier, strip: @Composable
 }
 
 @Composable
-fun ButtonPicture(look: ButtonLook, dark: Boolean) = Row(verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.width(48.dp), Alignment.Center) { Glyph(R.drawable.ic_hide_keyboard, if (dark) Color(0xFFECEEF3) else Color(0xFF1C1D20)) }
-    Box(Modifier.size(56.dp, 44.dp).background(Color(look.button), CircleShape), Alignment.Center) {
+fun ButtonPicture(look: ButtonLook, dark: Boolean, position: Float = 0f) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    Box(Modifier.size(48.dp, 44.dp), Alignment.Center) {
+        Glyph(R.drawable.ic_hide_keyboard, if (dark) Color(0xFFECEEF3) else Color(0xFF1C1D20))
+    }
+    val start = anchor(maxWidth.value + 16f, position) - 8f
+    Box(Modifier.padding(start = start.coerceAtLeast(0f).dp).size(56.dp, 44.dp).background(Color(look.button), CircleShape), Alignment.Center) {
         Quote(true, 17.dp, Color(look.onButton))
     }
 }
 
 @Composable
-fun BarPicture(look: ButtonLook) = Row(
-    // It opens where the button is.
-    Modifier.padding(start = 48.dp).widthIn(max = 200.dp).fillMaxWidth().height(48.dp).background(Color(look.bar), CircleShape).padding(end = 2.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    Box(Modifier.size(44.dp), Alignment.Center) { Glyph(R.drawable.ic_close, Color(look.onBar)) }
-    Quote(true, 17.dp, Color(look.mark))
-    val density = LocalDensity.current.density
-    val writing = remember(density) { Handwriting(density) }
-    Canvas(Modifier.weight(1f).height(48.dp)) {
-        drawIntoCanvas {
-            writing.draw(it.nativeCanvas, size.width, size.height, look.onBar, look.mark, Handwriting.SAMPLE_TIME, size = Handwriting::sample)
+fun BarPicture(look: ButtonLook, position: Float = 0f) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val width = minOf(maxWidth.value, 200f)
+    val start = (anchor(maxWidth.value + 16f, position) - 10f).coerceIn(0f, maxWidth.value - width)
+    Row(
+        Modifier.padding(start = start.dp).width(width.dp).height(48.dp).background(Color(look.bar), CircleShape).padding(end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp), Alignment.Center) { Glyph(R.drawable.ic_close, Color(look.onBar)) }
+        Quote(true, 17.dp, Color(look.mark))
+        val density = LocalDensity.current.density
+        val writing = remember(density) { Handwriting(density) }
+        Canvas(Modifier.weight(1f).height(48.dp)) {
+            drawIntoCanvas {
+                writing.draw(it.nativeCanvas, size.width, size.height, look.onBar, look.mark, Handwriting.SAMPLE_TIME, size = Handwriting::sample)
+            }
         }
-    }
-    Box(Modifier.size(60.dp, 44.dp).background(Color(look.end), CircleShape), Alignment.Center) {
-        Quote(false, 16.dp, Color(look.onEnd))
+        Box(Modifier.size(60.dp, 44.dp).background(Color(look.end), CircleShape), Alignment.Center) {
+            Quote(false, 16.dp, Color(look.onEnd))
+        }
     }
 }
 

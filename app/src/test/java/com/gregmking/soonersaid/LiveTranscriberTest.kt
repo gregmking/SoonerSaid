@@ -29,8 +29,9 @@ import org.robolectric.annotation.Config
 
 /** Against a stand-in for the service that keeps to its documented protocol. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [37])
 class LiveTranscriberTest {
+    private val vault = Vault { javax.crypto.KeyGenerator.getInstance("AES").generateKey() }
     private val server = MockWebServer()
     private val scope = CoroutineScope(Dispatchers.Default)
     private val connections = CopyOnWriteArrayList<Connection>()
@@ -257,8 +258,13 @@ class LiveTranscriberTest {
 
     @Test fun `text so far is shown with what is settled`() {
         live.open()
-        speak(2)
-        until("it is connected") { connections.isNotEmpty() && connections[0].audio.size() > 0 }
+        speak(20)
+        speak(3, 0f)
+        until("it is connected") { connections.isNotEmpty() && connections[0].audio.size() == recording.size }
+        connections[0].socket.send(partial("One", 0.95).toString())
+        until("partial") { texts.lastOrNull() == "One" }
+        speak(1, 0f)
+        until("commit requested") { connections[0].commits.isNotEmpty() }
         connections[0].socket.send(committed(0, "One.").toString())
         connections[0].socket.send(committed(0, "One.").toString()) // again, after a resume
         connections[0].socket.send(JSONObject().put("message_type", "partial_transcript").put("text", "Two").toString())
@@ -343,7 +349,7 @@ class LiveTranscriberTest {
     }
 
     @Test fun `a wav file says what it holds`() {
-        val file = wav(ByteArray(BYTES_PER_SECOND) { 1 })
+        val file = okio.Buffer().also { Recording(ByteArray(BYTES_PER_SECOND) { 1 }).body(0, wav = true).writeTo(it) }.readByteArray()
         assertEquals(44 + BYTES_PER_SECOND, file.size)
         assertEquals("RIFF", String(file, 0, 4))
         assertEquals("data", String(file, 36, 4))
@@ -351,11 +357,21 @@ class LiveTranscriberTest {
     }
 
     @Test fun `a recording survives in a file`() {
-        val file = java.io.File.createTempFile("take", ".pcm").apply { delete() }
-        assertNull(Recording.read(file))
+        val file = java.io.File.createTempFile("take", ".take").apply { delete() }
+        assertNull(Recording.read(file, vault))
         repeat(400) { recording.add(ByteArray(3200) { byte -> byte.toByte() }) }
-        recording.save(file)
-        assertArrayEquals(recording.slice(0), Recording.read(file)!!.slice(0))
+        recording.save(file, vault)
+        assertArrayEquals(recording.slice(0), Recording.read(file, vault)!!.slice(0))
         file.delete()
+    }
+
+    @Test fun `unsolicited transcript cannot advance the recovery offset`() = runBlocking {
+        live.open()
+        speak(4)
+        until("audio sent") { connections.isNotEmpty() && connections[0].audio.size() == recording.size }
+        connections[0].socket.send(committed(0, "Unexpected").toString())
+        until("reply") { texts.isNotEmpty() }
+        assertEquals(Settled(), live.settled)
+        assertTrue(runCatching { live.finish() }.exceptionOrNull() is java.io.IOException)
     }
 }

@@ -11,11 +11,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -82,7 +80,7 @@ class LiveTranscriber(
     private var finishing = false
 
     // What is being heard.
-    private var loudest = 0f
+    private val levels = VoiceLevels()
     private var quietChunks = 0
     /** Whether there has been any sound, or any words, that aren't on their way to being settled. */
     private var sound = false
@@ -131,16 +129,9 @@ class LiveTranscriber(
     /** Call after each addition to the recording. */
     @Synchronized
     fun added(level: Float) {
-        if (finishing) return
-        loudest = maxOf(loudest, level)
-        if (level <= loudest * QUIET) {
-            quietChunks++
-        } else {
-            quietChunks = 0
-        }
-        // Better to wait for nothing than to miss a word said softly.
-        if (level > loudest * FAINT) sound = true
-        // The service settles text by itself at about 36 s. Doing it earlier, in a pause, avoids a cut inside a sentence.
+        if (finishing || closed) return
+        quietChunks = levels.observe(level)
+        if (level > 0f) sound = true
         val seconds = (recording.size - lastCommit) / BYTES_PER_SECOND
         val pause = quietChunks >= PAUSE && sound
         if (seconds >= 30 || pause && (seconds >= 20 || seconds >= 2 && seemsDone)) commit()
@@ -154,7 +145,7 @@ class LiveTranscriber(
             if (sound || words) {
                 // The service hangs up on a commit after less than 0.3 s of sound.
                 val missing = lastCommit + BYTES_PER_SECOND * 3 / 10 - recording.size
-                if (missing > 0) recording.add(ByteArray(missing))
+                if (missing > 0) recording.pad(missing)
                 commit()
                 send()
             }
@@ -194,7 +185,11 @@ class LiveTranscriber(
             val context = textBefore + settled.text
             if (firstChunk && context.isNotBlank()) message.put("previous_text", context.takeLast(50))
             firstChunk = false
-            socket?.send(message.toString())
+            if (socket?.send(message.toString()) != true) {
+                socket?.cancel()
+                dropped(IOException("Audio queue unavailable"))
+                return
+            }
             if (commit == end) commitsSent++
             val length = end - sent
             sent = end
@@ -233,7 +228,11 @@ class LiveTranscriber(
                 message.optJSONObject("last_committed_transcript")?.let(::settle)
                 val position = (message.optDouble("audio_position_seconds", 0.0) * SAMPLE_RATE).roundToInt() * 2
                 val from = (sessionStart + position).coerceIn(settled.upTo, recording.size)
-                while (commits.isNotEmpty() && commits.first() <= from) commits.removeFirst()
+                // Receipt of audio alone does not prove a final transcript was delivered.
+                if (commits.firstOrNull()?.let { it <= from } == true) {
+                    refused(IOException("Unconfirmed commit after resume"))
+                    return
+                }
                 firstChunk = position == 0
                 goOnFrom(from)
             }
@@ -284,8 +283,12 @@ class LiveTranscriber(
     private fun settle(message: JSONObject) {
         val segment = message.optInt("segment_index", lastSegment + 1)
         if (segment <= lastSegment) return
+        if (commits.isEmpty() || lastSegment >= 0 && segment != lastSegment + 1) {
+            refused(IOException("Unmatched transcript segment"))
+            return
+        }
         lastSegment = segment
-        settled = settled.and(message.optString("text"), commits.removeFirstOrNull() ?: sent)
+        settled = settled.and(message.optString("text"), commits.removeFirst())
         commitsSent = maxOf(0, commitsSent - 1)
         completeIfDone()
     }
@@ -325,15 +328,12 @@ class LiveTranscriber(
             return
         }
         scope.launch {
-            delay(200L shl (attempts - 1))
+            delay((200L shl (attempts - 1)) + kotlin.random.Random.nextLong(100))
             open()
         }
     }
 
     private companion object {
-        /** Of the loudest there has been. */
-        const val QUIET = 0.15f
-        const val FAINT = 0.05f
         /** Tenths of a second. */
         const val PAUSE = 4
         const val MAX_ATTEMPTS = 6
@@ -344,9 +344,9 @@ class LiveTranscriber(
 
 /** The second chance, for when the live connection failed: what it hadn't settled, in one request. */
 suspend fun transcribeRest(speech: Speech, recording: Recording, settled: Settled): String {
-    val pcm = recording.slice(settled.upTo)
+    val length = recording.size - settled.upTo
     // The service takes nothing shorter than a tenth of a second.
-    if (pcm.size < BYTES_PER_SECOND / 10) return settled.text
+    if (length < BYTES_PER_SECOND / 10) return settled.text
     val body = MultipartBody.Builder().setType(MultipartBody.FORM)
         .addFormDataPart("model_id", "scribe_v3")
         .addFormDataPart("file_format", "pcm_s16le_16")
@@ -357,11 +357,11 @@ suspend fun transcribeRest(speech: Speech, recording: Recording, settled: Settle
             speech.languages.drop(1).forEach { addFormDataPart("secondary_language_codes", it) }
             speech.terms.forEach { addFormDataPart("keyterms", it) }
         }
-        .addFormDataPart("file", "take.pcm", pcm.toRequestBody("application/octet-stream".toMediaType()))
+        .addFormDataPart("file", "take.pcm", recording.body(settled.upTo))
         .build()
     val request = Request.Builder().url("${speech.base}/v1/speech-to-text").header("xi-api-key", speech.apiKey).post(body).build()
     // Enough for a slow connection, about 100 kB a second.
-    val http = speech.http.newBuilder().callTimeout(15_000L + pcm.size / 100, TimeUnit.MILLISECONDS).build()
+    val http = speech.http.newBuilder().callTimeout(15_000L + length / 100, TimeUnit.MILLISECONDS).build()
     val reply = try {
         http.newCall(request).reply()
     } catch (e: IOException) {

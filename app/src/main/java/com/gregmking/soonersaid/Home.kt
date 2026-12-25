@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -52,10 +53,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** What stands between the user and dictating, if anything. */
-enum class Hitch(val title: String, val about: String, val fix: String, val goTo: Screen) {
-    Button("Off", "The keyboard button is turned off in Android’s settings. Turn it back on to dictate.", "Turn it on", Screen.Button),
-    Microphone("Off", "Sooner Said isn’t allowed to use the microphone.", "Allow it", Screen.Microphone),
-    Key("No key", "Sooner Said needs an ElevenLabs key to turn your speech into text.", "Add a key", Screen.Languages),
+enum class Hitch(val title: Int, val about: Int, val fix: Int, val goTo: Screen) {
+    Button(R.string.service_off, R.string.service_off_info, R.string.service_enable, Screen.Button),
+    Disconnected(R.string.service_disconnected, R.string.service_disconnected_info, R.string.open_settings, Screen.Button),
+    Microphone(R.string.service_off, R.string.audio_blocked, R.string.allow_audio, Screen.Microphone),
+    Key(R.string.no_key, R.string.no_key_info, R.string.add_key, Screen.Languages),
 }
 
 @Composable
@@ -68,33 +70,33 @@ fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Quote(true, 36.dp, mark, Modifier.padding(top = 8.dp))
                 BasicText(
-                    hitch?.title ?: if (trouble == null) "Ready" else "Heads up", Modifier.weight(1f, fill = false).semantics { heading() }, style = heavy(72).copy(color = ink),
+                    stringResource(hitch?.title ?: if (trouble == null) R.string.ready else R.string.attention), Modifier.weight(1f, fill = false).semantics { heading() }, style = heavy(72).copy(color = ink),
                     maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(28.sp, 72.sp, 1.sp),
                 )
                 Quote(false, 36.dp, mark, Modifier.padding(top = 8.dp))
             }
             Text(
-                hitch?.about ?: trouble?.about ?: "Tap the quote mark on your keyboard, talk, then tap the closing one.",
+                stringResource(hitch?.about ?: trouble?.about ?: R.string.try_help),
                 Modifier.padding(top = 14.dp, bottom = 18.dp), ink,
             )
-            if (hitch == null) BigButton("Try it here", color = Pink, onColor = Ink) { go(Screen.Try) }
-            else BigButton(hitch.fix) { go(hitch.goTo) }
+            if (hitch == null) BigButton(stringResource(R.string.try_here), color = Pink, onColor = Ink) { go(Screen.Try) }
+            else BigButton(stringResource(hitch.fix)) { go(hitch.goTo) }
         }
         UsagePanel(settings, now, calm = hitch != null)
         val groq = settings.groqKey.isNotEmpty()
-        LinkRow("Recent dictations", recent) { go(Screen.Recent) }
+        LinkRow(stringResource(R.string.recent_title), recent) { go(Screen.Recent) }
         val words = settings.dictionary
         LinkRow(
-            "Your words",
+            stringResource(R.string.words_title),
             when (words.size) {
                 0 -> "Names and unusual words"
                 in 1..3 -> words.joinToString()
                 else -> words.take(2).joinToString() + ", ${words.size - 2} more"
             },
         ) { go(Screen.Words) }
-        LinkRow("Button", settings.buttonStyle.title) { go(Screen.Style) }
+        LinkRow(stringResource(R.string.button_title), settings.buttonStyle.title) { go(Screen.Style) }
         val language = Languages.names(settings.languages)
-        LinkRow("Language and accounts", listOfNotNull(language, "ElevenLabs".takeIf { settings.elevenLabsKey.isNotEmpty() }, "Groq".takeIf { groq }).joinToString()) {
+        LinkRow(stringResource(R.string.accounts), listOfNotNull(language, "ElevenLabs".takeIf { settings.elevenLabsKey.isNotEmpty() }, "Groq".takeIf { groq }).joinToString()) {
             go(Screen.Languages)
         }
         Spacer(Modifier.safeBottom())
@@ -119,8 +121,8 @@ fun SettingsPage(title: String, back: () -> Unit, content: @Composable ColumnSco
 }
 
 @Composable
-fun WordsPage(settings: Settings, back: () -> Unit) = SettingsPage("Your words", back) {
-    Text("Names and unusual words you use, so they are spelled your way.")
+fun WordsPage(settings: Settings, back: () -> Unit) = SettingsPage(stringResource(R.string.words_title), back) {
+    Text(stringResource(R.string.words_help))
     var leftOut by remember { mutableStateOf(Terms.of(settings.dictionaryText).leftOut) }
     Entry(settings.dictionaryText, "Words", "One per line", lines = 6) {
         settings.dictionaryText = it
@@ -133,9 +135,17 @@ fun WordsPage(settings: Settings, back: () -> Unit) = SettingsPage("Your words",
 }
 
 @Composable
-fun LanguagesPage(settings: Settings, back: () -> Unit) = SettingsPage("Language and accounts", back) {
+fun LanguagesPage(settings: Settings, back: () -> Unit) = SettingsPage(stringResource(R.string.accounts), back) {
     LanguagePicker(settings.language) { settings.language = it }
-    Text("Your keys stay on this phone and are left out of backups.")
+    var context by remember { mutableStateOf(settings.shareContext) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.share_context), Modifier.weight(1f))
+        androidx.compose.material3.Switch(context, { context = it; settings.shareContext = it })
+    }
+    Entry(settings.excludedApps, stringResource(R.string.excluded_apps), stringResource(R.string.excluded_hint), lines = 2) {
+        settings.excludedApps = it
+    }
+    Text(stringResource(R.string.key_privacy))
     Keys(settings)
 }
 
@@ -154,7 +164,7 @@ private fun LanguagePicker(initial: String?, onChange: (String?) -> Unit) {
     ExposedDropdownMenuBox(open, { open = it }) {
         OutlinedTextField(
             name(chosen), {}, Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(), readOnly = true,
-            label = { Text("Language you speak") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) }, singleLine = true,
+            label = { Text(stringResource(R.string.language)) }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) }, singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = p.field, unfocusedContainerColor = p.field),
         )
@@ -166,7 +176,7 @@ private fun LanguagePicker(initial: String?, onChange: (String?) -> Unit) {
 
 private val ButtonStyle.title get() = when (this) {
     ButtonStyle.Signature -> "Signature"
-    ButtonStyle.Matching -> "Matches keyboard"
+    ButtonStyle.Matching -> "System colors"
     ButtonStyle.Quiet -> "Quiet"
 }
 private val ButtonStyle.about get() = when (this) {
@@ -176,12 +186,18 @@ private val ButtonStyle.about get() = when (this) {
 }
 
 @Composable
-fun StylePage(settings: Settings, back: () -> Unit) = SettingsPage("Button", back) {
+fun StylePage(settings: Settings, back: () -> Unit) = SettingsPage(stringResource(R.string.button_title), back) {
     val context = LocalContext.current
     val p = palette
     var style by remember { mutableStateOf(settings.buttonStyle) }
     var choice by remember { mutableStateOf(settings.darkButton) }
-    val dark = remember(choice) { ButtonLook.isDark(context, settings) }
+    val dark = ButtonLook.isDark(context, settings)
+    val slider = remember(LocalConfiguration.current.orientation) { androidx.compose.material3.SliderState(settings.buttonPosition) }
+    val position = slider.value
+    Text(stringResource(R.string.position))
+    androidx.compose.material3.Slider(state = slider, onValueChange = { slider.value = it },
+        onValueChangeFinished = { settings.buttonPosition = slider.value })
+    QuietLink(stringResource(R.string.reset_position)) { slider.value = 0f; settings.buttonPosition = 0f }
     Column(Modifier.selectableGroup(), Arrangement.spacedBy(14.dp)) {
         for (each in ButtonStyle.entries) {
             val look = ButtonLook.of(context, each, dark)
@@ -198,14 +214,14 @@ fun StylePage(settings: Settings, back: () -> Unit) = SettingsPage("Button", bac
                     RadioButton(each == style, null)
                 }
                 KeyboardEnd(dark, Modifier.clearAndSetSemantics {}) {
-                    ButtonPicture(look, dark)
-                    BarPicture(look)
+                    ButtonPicture(look, dark, position)
+                    BarPicture(look, position)
                 }
             }
         }
     }
     if (style != ButtonStyle.Signature) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Your keyboard’s theme", fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.keyboard_theme), fontWeight = FontWeight.Bold)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             val choices = listOf("Automatic" to null, "Light" to false, "Dark" to true)
             choices.forEachIndexed { index, (name, value) ->

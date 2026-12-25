@@ -5,7 +5,7 @@ import kotlin.math.abs
 /**
  * Tells whether a cleaned-up transcript still has the speaker's own words. Punctuation and layout are the model's business;
  * this catches it answering, obeying, rewording, shortening or making things up, which all show in the same way: too much
- * that wasn't said, or too little of what was. There are no rules about particular words here, and there shouldn't be.
+ * that wasn't said, or too little of what was. Hard constraints in Fidelity apply before either model can be accepted.
  *
  * tools/evaluate.py does the same. tools/checks.json holds what both have to say about a number of answers.
  */
@@ -27,8 +27,10 @@ object Sense {
     fun words(text: String): List<String> = word.findAll(text).map { it.value.lowercase().replace("’", "'") }.toList()
 
     fun check(said: String, cleaned: String, terms: List<String> = emptyList()): Verdict {
+        if (said == cleaned) return Verdict.Fine
         val from = words(said).map(::bare)
         val to = words(cleaned).map(::bare)
+        if (from.size.toLong() * to.size > 5_000_000 || (from + to).any { it.length > 512 }) return Verdict.Wrong
         // Nothing left is right for "um". For more than that, the speaker must have taken it all back.
         if (to.isEmpty()) return if (from.size <= 3) Verdict.Fine else Verdict.Doubtful
 
@@ -55,6 +57,7 @@ object Sense {
     fun agree(one: String, other: String): Boolean {
         val a = words(one).map(::bare)
         val b = words(other).map(::bare)
+        if (a.size.toLong() * b.size > 5_000_000) return false
         if (a.filter(::isFigure).sorted() != b.filter(::isFigure).sorted()) return false
         return a.size + b.size == 0 ||
             longestRun(lost(a, b)) <= 3 && longestRun(lost(b, a)) <= 3 && 4 * inOrder(a, b).count { it } >= a.size + b.size
@@ -114,7 +117,7 @@ object Sense {
 
     /** Another form or spelling of the same word: "walk" and "walked", "cant" and "can't". Another figure is never that. */
     private fun alike(a: String, b: String): Boolean {
-        if (isFigure(a) || isFigure(b)) return a == b
+        if (a.length > 48 || b.length > 48 || isFigure(a) || isFigure(b)) return a == b
         val room = maxOf(a.length, b.length) / 3
         return room > 0 && abs(a.length - b.length) <= room && distance(a, b) <= room
     }
