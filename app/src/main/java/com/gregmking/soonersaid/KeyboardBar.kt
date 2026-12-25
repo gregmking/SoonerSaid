@@ -392,6 +392,8 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
 
     private fun move() {
         main.imageAlpha = 0
+        // It takes over from the button's own, also when it is about to leave.
+        if (quote.seen) mark.visibility = View.VISIBLE
         draw()
         if (moving) return
         moving = true
@@ -552,7 +554,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         val beside = left + if (mirrored) width - rim - BUTTON_WIDTH.dp() else rim
         if (this.button.shown) this.button.at(beside)
         quote.at(if (this.button.shown) beside + inButton else left + HEIGHT.dp())
-        if (offering) offer.at(left + if (mirrored) rim else before)
+        if (offering) offer.at(left + if (mirrored) rim + CLOSER.dp() else before - CLOSER.dp())
         go(left, left + width, 0, gently)
     }
 
@@ -623,6 +625,7 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
         const val BUTTON_WIDTH = 56
         const val END_WIDTH = 60
         const val ACTION_WIDTH = 48
+        const val CLOSER = 3 // an action to the button, so that both are as far from the ends of the bar
         const val WRITING = 200 // of the bar, while listening and finishing
         const val SHORT = 108 // of the bar, with two things on it: the button and an action, or the cross and the end
         const val HEIGHT = 44

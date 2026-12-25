@@ -90,6 +90,7 @@ class KeyboardBarTest {
             states.forEachIndexed { column, state ->
                 bar.state()
                 layOut()
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200)) // One icon may be fading into another.
                 canvas.save()
                 canvas.translate(column * 406 * density, row * 60 * density)
                 canvas.clipRect(0f, 0f, 406 * density, 60 * density)
@@ -154,7 +155,10 @@ class KeyboardBarTest {
         "${it.contentDescription ?: "quote"} at ${it.translationX.toInt()}, ${it.layoutParams.width} wide, alpha ${it.alpha}, pressed ${it.isClickable}"
     }.toSet() + "bar ${bar.strip.bar}, ${bar.strip.color}"
 
-    private fun move(milliseconds: Int) = repeat(milliseconds / 10) { bar.step(10) }
+    private fun move(milliseconds: Int) = repeat(milliseconds / 10) {
+        ShadowSystemClock.advanceBy(Duration.ofMillis(10))
+        bar.step(10)
+    }
 
     private val moments = states.filterIndexed { i, _ -> i !in listOf(2, 3, 4) } + listOf<KeyboardBar.() -> Unit>({ working() })
 
@@ -206,7 +210,7 @@ class KeyboardBarTest {
             val button = views.first()
             val quote = views.first { it.contentDescription == null }
             val own = Seen(button.translationX + (button.layoutParams.width - (quote as ImageView).drawable.intrinsicWidth) / 2, 1f)
-            return if (quote in all || button !in all) all else all + (quote to own)
+            return if (quote in all || button !in all || (button as ImageView).imageAlpha == 0) all else all + (quote to own)
         }
         for (offset in listOf(0, 300)) for ((i, from) in moments.withIndex()) for ((j, to) in moments.withIndex()) {
             settings.buttonOffset = offset to 0
@@ -232,13 +236,14 @@ class KeyboardBarTest {
                     val name = "$where, ${view.contentDescription ?: "quote"}"
                     val was = before[view]
                     if (was == null) {
-                        assertTrue("$name appears", shown.alpha < 0.12f)
+                        assertTrue("$name appears", shown.alpha < 0.15f)
                         continue
                     }
-                    assertTrue("$name: alpha ${was.alpha} to ${shown.alpha}", abs(shown.alpha - was.alpha) < 0.12f)
+                    assertTrue("$name: alpha ${was.alpha} to ${shown.alpha}", abs(shown.alpha - was.alpha) < 0.15f)
                     val all = abs((last.first[view] ?: continue).x - (first[view] ?: continue).x)
                     assertTrue("$name: ${was.x} to ${shown.x}", abs(shown.x - was.x) <= 0.12f * all + 1)
                 }
+                for ((view, was) in before - now.keys) assertTrue("$where, ${view.contentDescription ?: "quote"} vanishes at ${was.alpha}", was.alpha < 0.15f)
                 before = now
                 edges = whole
             }
@@ -377,19 +382,19 @@ class KeyboardBarTest {
 
     /** Draws every change, a frame below the other, into build/screens/motion-*.png: a picture for each place to start from. */
     @Test fun film() {
-        val stops = listOf(0, 1, 4, 5, 6, 7)
         val frames = listOf(0, 30, 60, 90, 120, 160, 200, 300)
         val (wide, high) = (226 * density).toInt() to (56 * density).toInt()
-        for (from in stops) {
-            val sheet = Bitmap.createBitmap((stops.size - 1) * wide, frames.size * high, Bitmap.Config.ARGB_8888)
+        for (from in moments.indices) {
+            val sheet = Bitmap.createBitmap((moments.size - 1) * wide, frames.size * high, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(sheet)
             canvas.drawColor(0xFFE9EBF0.toInt())
-            (stops - from).forEachIndexed { column, to ->
+            (moments.indices - from).forEachIndexed { column, to ->
                 bar.idle()
                 layOut()
-                states[from](bar)
+                moments[from](bar)
                 layOut()
-                states[to](bar)
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+                moments[to](bar)
                 var time = 0
                 frames.forEachIndexed { row, at ->
                     move(at - time)

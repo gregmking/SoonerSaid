@@ -68,7 +68,7 @@ fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Quote(true, 36.dp, mark, Modifier.padding(top = 8.dp))
                 BasicText(
-                    hitch?.title ?: "Ready", Modifier.weight(1f, fill = false).semantics { heading() }, style = heavy(72).copy(color = ink),
+                    hitch?.title ?: if (trouble == null) "Ready" else "Heads up", Modifier.weight(1f, fill = false).semantics { heading() }, style = heavy(72).copy(color = ink),
                     maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(28.sp, 72.sp, 1.sp),
                 )
                 Quote(false, 36.dp, mark, Modifier.padding(top = 8.dp))

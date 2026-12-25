@@ -66,7 +66,7 @@ class Fade {
             wait = max(0f, -rest)
             if (rest > 0) value = min(1f, value + rest / 0.14f)
         } else {
-            value = max(0f, value - seconds / 0.08f)
+            value = max(0f, value - seconds / 0.06f)
         }
     }
 }
