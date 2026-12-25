@@ -668,10 +668,10 @@ class KeyboardBar(private val service: AccessibilityService, private val setting
     private fun placePicture() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
         val within = nook.keyboard(screen())
+        // First to its place, or it could be seen in the old one for a moment.
+        if (within != null) picture?.move(within.left + buttonLeft(within.width()), settings.buttonOffset.second.dp() + top(within))
         // Where it was with the phone the other way up is no use here.
         picture?.show(allowed && within != null && !dragged)
-        if (within == null) return
-        picture?.move(within.left + buttonLeft(within.width()), settings.buttonOffset.second.dp() + top(within))
     }
 
     /** Where the button was dragged to may lie outside a keyboard that is narrower, such as after turning the phone. */
