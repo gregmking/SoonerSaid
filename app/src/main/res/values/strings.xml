@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Sooner Said</string>
+    <string name="product_name">Sooner Said</string>
+    <string name="app_name">@string/product_name</string>
     <string name="accessibility_description">Shows its button on your keyboard and types what you say into the field you are using, or copies it when there is none. It checks for password fields and reads nearby text to fit your dictation around the cursor. If you choose a button on your phone to start with, it listens for that button and ignores all others.</string>
     <string name="mic_channel">Dictation</string>
     <string name="mic_notification">Listening</string>

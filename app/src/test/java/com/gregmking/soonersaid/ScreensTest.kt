@@ -85,7 +85,10 @@ class ScreensTest {
     }
     @Test fun style() = draw("style") { StylePage(settings) {} }
     @Test @Config(qualifiers = "+night") fun styleDark() = draw("style-dark") { StylePage(settings.apply { buttonStyle = ButtonStyle.Quiet }) {} }
-    @Test fun welcome() = draw("setup1") { Welcome {} }
+    @Test fun welcome() {
+        draw("setup1") { Welcome {} }
+        compose.onNodeWithText("Sooner Said").assertIsDisplayed()
+    }
     @Test fun microphone() = draw("setup2") { AllowMicrophone(false) {} }
     @Test fun button() = draw("setup3") { AddButton(true, look, {}, {}) }
     @Test @Config(qualifiers = "+night") fun buttonDark() = draw("setup3-dark") { AddButton(true, look, {}, {}) }

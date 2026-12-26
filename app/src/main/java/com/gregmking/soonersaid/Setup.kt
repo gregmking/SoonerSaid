@@ -87,7 +87,7 @@ fun Welcome(next: () -> Unit) {
                 Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(24.dp),
                 Arrangement.spacedBy(18.dp),
             ) {
-                Title(stringResource(R.string.app_name), size = 72)
+                Title(stringResource(R.string.product_name), size = 72)
                 Text(
                     stringResource(R.string.welcome_text),
                     fontSize = 20.sp, lineHeight = 28.sp,
