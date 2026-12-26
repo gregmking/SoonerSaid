@@ -11,6 +11,7 @@ import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import java.io.IOException
 import java.time.Duration
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -64,6 +65,8 @@ class TakeTest {
 
     @After fun tearDown() {
         ReflectionHelpers.callInstanceMethod<Unit>(service, "end")
+        // As when the service is switched off. Otherwise what it was still doing ends the next test's recording.
+        ReflectionHelpers.getField<kotlinx.coroutines.CoroutineScope>(service, "scope").cancel()
         ShadowAudioRecord.clearSource()
     }
 
@@ -85,7 +88,9 @@ class TakeTest {
     private fun microphone() {
         val intent = shadowOf(app).nextStartedService
         Robolectric.buildService(MicService::class.java, intent).create().get().onStartCommand(intent, 0, 1)
-        await("Listening")
+        // In real time: the microphone really starts on another thread, and has four seconds before the app gives up.
+        until(step = 5) { state == "Listening" }
+        assertEquals("Listening", state)
     }
 
     private fun await(expected: String) {
@@ -93,10 +98,10 @@ class TakeTest {
         assertEquals(expected, state)
     }
 
-    private fun until(done: () -> Boolean) {
+    private fun until(step: Long = 50, done: () -> Boolean) {
         val end = System.nanoTime() + 20_000_000_000
         while (!done() && System.nanoTime() < end) {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(step))
             Thread.sleep(5)
         }
     }
