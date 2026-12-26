@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Sooner Said</string>
-    <string name="accessibility_description">Shows its button on your keyboard and types what you say into the field you are using. It reads only the text next to the cursor, to fit in what you say.</string>
+    <string name="accessibility_description">Shows its button on your keyboard and types what you say into the field you are using, or copies it when there is none. It reads the text next to the cursor, to fit in what you say, and which app is in front, to leave out those you exclude. If you choose a button on your phone to start with, it listens for that button and ignores all others.</string>
     <string name="mic_channel">Dictation</string>
     <string name="mic_notification">Listening</string>
     <string name="dictate">Dictate</string>
@@ -12,6 +12,14 @@
     <string name="undo">Undo</string>
     <string name="copy">Copy the text</string>
     <string name="starting">Starting microphone</string>
-    <string name="insert_here">Insert dictation here</string>
+    <string name="inserted">Text inserted</string>
+    <string name="canceled">Dictation canceled</string>
+    <string name="copied">Copied</string>
+    <string name="copy_short">Copy</string>
+    <string name="not_sent">Not sent</string>
+    <string name="no_microphone">No microphone</string>
+    <string name="not_in_passwords">Not in password fields</string>
+    <string name="not_in_app">Not in this app</string>
+    <string name="no_sound">No sound</string>
     <string name="discard">Dismiss dictation</string>
 </resources>

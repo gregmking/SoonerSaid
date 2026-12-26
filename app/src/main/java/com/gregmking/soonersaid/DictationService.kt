@@ -2,6 +2,7 @@ package com.gregmking.soonersaid
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.InputMethod
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,13 +19,16 @@ import android.content.Context
 import android.content.IntentFilter
 import android.hardware.display.DisplayManager
 import android.view.Choreographer
+import android.view.Display
 import android.view.WindowManager
 import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import androidx.annotation.WorkerThread
@@ -50,17 +54,26 @@ import okhttp3.OkHttpClient
 class DictationService : AccessibilityService() {
     private enum class State { Idle, Starting, Listening, Finishing, Failed }
 
-    /** The field a take was started in, and the text around its cursor (null where the app doesn't tell). */
-    private class Target(
-        val epoch: Long, val revision: Long, val around: Around?, val place: Place,
+    /** Where the cursor was when a take was started or stopped, and the text around it (null where the app doesn't tell). */
+    private class Target(val spot: Spot, val epoch: Long, val revision: Long, val around: Around? = null, val place: Place = Place()) {
         /** The app asks keyboards not to remember what is typed there, as in a private browser tab. */
-        val secret: Boolean = false,
-    )
+        val secret get() = spot == Spot.Private
+    }
+
+    /** One press of the action button that is held to talk. */
+    private class Press(val key: KeyIdentity) {
+        var over = false
+    }
 
     /** What was put in the field, and what it took the place of. */
     private class Typed(val text: String, val replaced: String, val revision: Long)
 
-    private inner class Take(val target: Deferred<Target>, val recording: Recording = Recording()) {
+    private inner class Take(
+        val start: Deferred<Target>,
+        /** The press of the action button that lasts as long as the take does. */
+        val press: Press? = null,
+        val recording: Recording = Recording(),
+    ) {
         val jobs = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
         private val terms = settings.dictionary
         val groq = settings.groqKey
@@ -104,6 +117,14 @@ class DictationService : AccessibilityService() {
             }
         }
 
+        /** Null until recording stops. */
+        var stop: Deferred<Target>? = null
+
+        /** The field the text is for: without one to start in, the one the cursor is in at the end. */
+        suspend fun target() = start.await().let { if (it.spot == Spot.None) stop?.await() ?: it else it }
+        suspend fun place() = target().place
+        suspend fun secret() = start.await().secret || stop?.await()?.secret == true
+
         suspend fun drain() {
             withContext(Dispatchers.IO) { recorder.finish() }
             chunks.close()
@@ -122,12 +143,12 @@ class DictationService : AccessibilityService() {
                 if (chunks.trySend(pcm to level).isFailure) return@Recorder
                 whileListening {
                     quietChunks = levels.observe(level)
-                    bar.level(level)
+                    pill.level(level)
                     if (recording.seconds >= MAX_SECONDS) {
                         finish()
                     } else if (!warned && recording.seconds >= MAX_SECONDS - 60) {
                         warned = true
-                        bar.haptic() // There is a minute left.
+                        buzz() // There is a minute left.
                     }
                 }
             },
@@ -156,7 +177,7 @@ class DictationService : AccessibilityService() {
         /** Also called on the tap that ends the take: often every word has been heard by then. */
         fun formatAhead() {
             pause?.cancel()
-            if (ahead != null) jobs.launch { ahead.begin(heard, target.await().place) }
+            if (ahead != null) jobs.launch { ahead.begin(heard, place()) }
         }
 
         /** [text] as it should be typed at [place], or null when it can't be cleaned up. */
@@ -187,7 +208,8 @@ class DictationService : AccessibilityService() {
         fun close() {
             rest()
             jobs.cancel()
-            target.cancel()
+            start.cancel()
+            stop?.cancel()
         }
     }
 
@@ -210,6 +232,8 @@ class DictationService : AccessibilityService() {
     private val hush = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE).setOnAudioFocusChangeListener {}.build()
     private lateinit var settings: Settings
     private lateinit var bar: KeyboardBar
+    private lateinit var pill: Pill
+    private var pillDisplay = Display.DEFAULT_DISPLAY
 
     // Debug builds only. No package names, editor content, identifiers, or audio.
     private fun timing(event: String) {
@@ -222,17 +246,20 @@ class DictationService : AccessibilityService() {
         set(value) {
             field = value
             timing("state $value")
+            if (::bar.isInitialized) showState()
+            recordingState.value = value == State.Starting || value == State.Listening
         }
+    /** The button that starts dictation, while it is down. */
+    private var press: Press? = null
+    private var actionKey: KeyIdentity? = null
     private var take: Take? = null
     private var work: Job? = null
     private var recheck: Job? = null
-    /** Puts the bar away once there has been time to see it. */
+    /** Puts the pill away once there has been time to see it. */
     private var hold: Job? = null
     private var canceled: Take? = null
-    /** A saved recording that has become text, which the user hasn't been told yet. */
+    /** Text the user hasn't been told about yet: from a saved recording, or finished while the phone was locked. */
     private var news: String? = null
-    private var recovery: String? = null
-    private var recoveryTimer: Job? = null
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             scope.launch { outbox.send() }
@@ -247,9 +274,12 @@ class DictationService : AccessibilityService() {
         settings = Settings(this)
         createBar(this)
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
-        scope.launch { settings.changes.collect { schedule() } }
+        scope.launch { settings.changes.collect { schedule(); filterKeys() } }
+        scope.launch { KeyEar.listening.collect { filterKeys() } }
         running = this
         connectionState.value = true
+        // Also right away: they may still show a take that ended with the app.
+        scope.launch { recordingState.collect { showElsewhere() } }
         // Also called right away when there is a connection, which sends what an earlier run couldn't.
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         updateBar()
@@ -270,13 +300,18 @@ class DictationService : AccessibilityService() {
 
         override fun onFinishInput() {
             super.onFinishInput()
+            editor.invalidate()
             field = null
             if (::bar.isInitialized) unavailable()
         }
     }
 
     private val screenOff = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = unavailable()
+        override fun onReceive(context: Context, intent: Intent) {
+            unavailable()
+            stopTake()
+            pill.refresh()
+        }
     }
 
     private var measured: Job? = null
@@ -309,11 +344,14 @@ class DictationService : AccessibilityService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         displayId = -1
+        if (::pill.isInitialized) pill.refresh()
         schedule()
     }
 
     override fun onInterrupt() {
-        if (::bar.isInitialized) unavailable()
+        if (!::bar.isInitialized) return
+        unavailable()
+        stopTake()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -330,6 +368,8 @@ class DictationService : AccessibilityService() {
         if (running !== this) return
         running = null
         connectionState.value = false
+        recordingState.value = false
+        showElsewhere()
         Choreographer.getInstance().removeFrameCallback(frame)
         unregisterReceiver(screenOff)
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
@@ -337,14 +377,73 @@ class DictationService : AccessibilityService() {
         stopListening()
         take?.close()
         bar.release()
+        pill.release()
     }
 
-    private fun eligible(): Boolean {
-        val info = field ?: return false
-        return !info.packageName.isNullOrEmpty() && !settings.excludes(info.packageName) &&
-            !isPassword(info.inputType) && !getSystemService(KeyguardManager::class.java).isDeviceLocked &&
-            getSystemService(android.os.PowerManager::class.java).isInteractive
+    private fun showElsewhere() {
+        DictateWidget.show(this)
+        DictateTile.show(this)
     }
+
+    /** Android only passes keys on while there is one to wait for. */
+    private fun filterKeys() {
+        actionKey = settings.actionKey
+        val info = serviceInfo ?: return
+        val flag = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+        val flags = if (actionKey != null || KeyEar.listening.value) info.flags or flag else info.flags and flag.inv()
+        if (flags != info.flags) serviceInfo = info.apply { this.flags = flags }
+    }
+
+    /** Every key on the phone comes by here. Only the chosen one is looked at any further, and none is written down. */
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val key = KeyIdentity.of(event)
+        val down = event.action == KeyEvent.ACTION_DOWN
+        if (KeyEar.listening.value) {
+            if (!key.usable(event.isPrintingKey, event.device?.isExternal != false)) return false
+            if (!down) KeyEar.heard.value = Heard(key, event.eventTime - event.downTime)
+            else if (event.repeatCount == 0) KeyEar.heard.value = Heard(key)
+            return true
+        }
+        val current = press
+        if (!down) {
+            if (current?.key != key) return false
+            press = null
+            letGo(current, event.eventTime - event.downTime, event.isCanceled)
+            return true
+        }
+        if (key != actionKey) return false
+        if (event.repeatCount > 0) return current != null
+        if (!awake()) return false
+        // It never came up, as far as anyone told: this press is the end of that one.
+        if (current != null) letGo(current, HOLD, canceled = false)
+        val new = Press(key)
+        press = new
+        if (!settings.actionHold) toggle()
+        else if (current == null || state == State.Idle) when (state) {
+            State.Idle -> begin(new)
+            // What couldn't be sent is saved, or else trying again is all there is.
+            State.Failed -> if (take?.saved != null) { release(); begin(new) } else retry()
+            State.Starting, State.Listening, State.Finishing -> Unit
+        }
+        return true
+    }
+
+    /** Only ends the take that this press started, unless something else already did. */
+    private fun letGo(press: Press, held: Long, canceled: Boolean) {
+        press.over = true
+        if (take?.press !== press) return
+        when (state) {
+            State.Starting -> end()
+            State.Listening -> if (canceled) dismiss() else if (held < HOLD) end() else finish()
+            else -> Unit
+        }
+    }
+
+    private fun eligible() = Spot.of(field, settings::excludes).takesText && awake()
+
+    /** Nothing is recorded on a locked phone or with the screen off. */
+    private fun awake() = !getSystemService(KeyguardManager::class.java).isDeviceLocked &&
+        getSystemService(android.os.PowerManager::class.java).isInteractive
 
     private fun unavailable() {
         measured?.cancel()
@@ -353,10 +452,13 @@ class DictationService : AccessibilityService() {
 
     /** No keyboard to be on, or none where the button belongs. */
     private fun leave() {
-        editor.invalidate()
         lastFound = null
         if (bar.visible) timing("hide")
         bar.hide()
+    }
+
+    /** Whatever the take was started with. What was said so far is used. */
+    private fun stopTake() {
         when (state) {
             State.Starting -> { work?.cancel(); end() }
             State.Listening -> finish()
@@ -365,17 +467,39 @@ class DictationService : AccessibilityService() {
     }
 
     private fun createBar(context: Context) {
-        bar = KeyboardBar(this, settings, context).apply {
-            onMain = ::pressed
+        bar = KeyboardBar(this, settings, context).apply { onMain = ::pressed }
+        if (!::pill.isInitialized) createPill(this)
+        showState()
+    }
+
+    /** Whatever else it was showing is gone: this is for a new screen. */
+    private fun createPill(context: Context) {
+        pill = Pill(this, settings, context, ::awake).apply {
+            onFinish = { if (state == State.Listening) finish() }
             onCancel = ::dismiss
-            when (state) {
-                State.Idle -> idle()
-                State.Starting -> starting()
-                State.Listening -> { starting(); listening() }
-                State.Finishing -> working()
-                State.Failed -> failed()
-            }
         }
+        when (state) {
+            State.Idle -> Unit
+            State.Starting -> pill.starting()
+            State.Listening -> { pill.starting(); pill.listening(take?.press?.over == false) }
+            State.Finishing -> pill.working()
+            State.Failed -> pill.failed(::retry, ::dismiss)
+        }
+    }
+
+    private fun showState() {
+        bar.mode = when (state) {
+            State.Idle -> KeyboardBar.Mode.Ready
+            State.Starting -> KeyboardBar.Mode.Starting
+            State.Listening -> KeyboardBar.Mode.Listening
+            State.Finishing -> KeyboardBar.Mode.Working
+            State.Failed -> KeyboardBar.Mode.Failed
+        }
+    }
+
+    /** From the pill, or from the keyboard's button while there is no pill. */
+    private fun buzz(kind: Int = HapticFeedbackConstants.CONFIRM) {
+        if (!pill.haptic(kind)) bar.haptic(kind)
     }
 
     /** The open keyboard as Android describes it. The [row] is where the arrow that hides it is, if that was asked for. */
@@ -408,6 +532,8 @@ class DictationService : AccessibilityService() {
 
     private fun updateBar(settled: Boolean = false) {
         if (running !== this) return
+        // The pill, which shows that the microphone is on, isn't there on a locked phone.
+        if (!awake()) stopTake()
         if (!eligible()) return unavailable()
         // A question that Android is still answering can't be taken back. What changed meanwhile is asked after it.
         again = true
@@ -437,10 +563,7 @@ class DictationService : AccessibilityService() {
         val density = bar.strip.resources.displayMetrics.density
         if (found.keys.width() < density * 180) return leave()
         if (lastFound == found.identity && !settled && bar.visible) return
-        if (lastFound?.first != found.window.id) {
-            if (lastFound != null) editor.invalidate()
-            bar.hide()
-        }
+        if (lastFound?.first != found.window.id) bar.hide()
         lastFound = found.identity
         val area = found.frame?.let {
             slot(found.keys, it, found.inWindow, found.row, density, floating = found.keys.width() < found.inWindow.width() * 0.9f)
@@ -453,7 +576,7 @@ class DictationService : AccessibilityService() {
             val attaching = !bar.visible
             bar.show(found.window.id, area)
             timing(if (attaching) "attach $area" else "layout $area")
-            if (recovery != null) bar.recover { resolveRecovery(insert = false) } else tellNews()
+            tellNews()
         } catch (e: RuntimeException) {
             Log.w(TAG, "Attachment failed: ${e.javaClass.simpleName}")
             bar.release()
@@ -464,7 +587,6 @@ class DictationService : AccessibilityService() {
 
     /** Whether there is now a bar for the display with this [id]. */
     private fun moveTo(id: Int): Boolean {
-        if (displayId >= 0) editor.invalidate()
         val display = getSystemService(DisplayManager::class.java).getDisplay(id) ?: return false
         val context = try {
             createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null)
@@ -473,6 +595,11 @@ class DictationService : AccessibilityService() {
         }
         bar.release()
         createBar(context)
+        if (pillDisplay != id) {
+            pill.release()
+            createPill(if (id == Display.DEFAULT_DISPLAY) this else context)
+            pillDisplay = id
+        }
         displayId = id
         lastFound = null
         return true
@@ -480,17 +607,86 @@ class DictationService : AccessibilityService() {
 
     private fun pressed() {
         if (!bar.visible || !eligible()) return unavailable()
-        if (recovery != null) return resolveRecovery(insert = true)
+        if (inputMethod?.currentInputConnection == null) return
+        toggle()
+    }
+
+    /** One tap, wherever it comes from. */
+    private fun toggle() {
         when (state) {
-            State.Idle -> start()
+            State.Idle -> begin()
             State.Listening -> finish()
             State.Failed -> retry()
             State.Starting, State.Finishing -> Unit
         }
     }
 
-    private fun start() {
-        if (inputMethod?.currentInputConnection == null) return
+    private fun begin(press: Press? = null) {
+        if (!awake()) return
+        if (Spot.of(field, settings::excludes).takesText) return start(press)
+        scope.launch {
+            val spot = here()
+            if (state != State.Idle || press?.over == true) return@launch
+            if (spot.refused) refuse(spot) else start(press)
+        }
+    }
+
+    /** What the cursor is in. Without a field, that takes a look at the app in front. */
+    private suspend fun here(): Spot {
+        // An app that is just coming back, from under the shade for one, takes a moment to have the focus.
+        repeat(8) {
+            val spot = glance()
+            if (spot != Spot.Unknown) return spot
+            delay(60)
+        }
+        return glance()
+    }
+
+    private suspend fun glance(): Spot {
+        val info = field?.takeIf { inputMethod?.currentInputConnection != null }
+        if (info != null) return Spot.of(info, settings::excludes)
+        val look = scope.async(reads) {
+            try {
+                front()
+            } catch (_: RuntimeException) {
+                Spot.Unknown
+            }
+        }
+        return try {
+            withTimeoutOrNull(500) { look.await() } ?: Spot.Unknown
+        } finally {
+            look.cancel()
+        }
+    }
+
+    @WorkerThread
+    private fun front(): Spot {
+        val root = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }?.root
+        val app = root?.packageName?.toString()
+        return when {
+            app.isNullOrEmpty() -> Spot.Unknown
+            settings.excludes(app) -> Spot.Excluded
+            root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true -> Spot.Password
+            else -> Spot.None
+        }
+    }
+
+    /** Where the cursor is at this moment. The other app can take seconds to say what is around it: everything else goes on. */
+    private fun note(): Deferred<Target> {
+        val info = field?.takeIf { inputMethod?.currentInputConnection != null }
+        val epoch = editor.epoch
+        val revision = editor.revision
+        return scope.async {
+            if (info == null) return@async Target(here(), epoch, revision)
+            val spot = Spot.of(info, settings::excludes)
+            val known = if (info.inputType == InputType.TYPE_NULL) null else around()
+            val place = if (spot != Spot.Field || !settings.shareContext) Place(oneLine = Place.of(info, null).oneLine) else Place.of(info, known)
+            Target(spot, epoch, revision, known, place)
+        }
+    }
+
+    /** The caller has made sure that recording is allowed here. */
+    private fun start(press: Press? = null) {
         if (settings.elevenLabsKey.isEmpty() || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
@@ -500,22 +696,12 @@ class DictationService : AccessibilityService() {
         work?.cancel()
         hold?.cancel()
         state = State.Starting
-        bar.starting()
+        pill.starting() // Before the microphone: Android wants to see that the app is in use.
         val pressed = SystemClock.elapsedRealtime()
-        val started = editor.epoch
-        val revision = editor.revision
-        val info = checkNotNull(field)
-        val secret = info.inputType == InputType.TYPE_NULL || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
-        // The other app can take seconds to say what is around the cursor. Everything else goes on meanwhile.
-        val target = scope.async {
-            val known = if (info.inputType == InputType.TYPE_NULL) null else around()
-            val place = if (secret || !settings.shareContext) Place(oneLine = Place.of(info, null).oneLine) else Place.of(info, known)
-            Target(started, revision, known, place, secret)
-        }
-        val new = Take(target)
+        val new = Take(note(), press)
         take = new
         new.live.open()
-        new.jobs.launch { new.live.begin(target.await().place.before) }
+        new.jobs.launch { new.live.begin(new.place().before) }
         new.jobs.launch {
             delay(4_000)
             if (take === new && state == State.Starting) {
@@ -539,9 +725,11 @@ class DictationService : AccessibilityService() {
                     return@launch
                 }
                 state = State.Listening
-                bar.listening()
-                bar.haptic()
+                pill.listening(held = press != null)
                 Log.i(TAG, "Listening after ${SystemClock.elapsedRealtime() - pressed} ms")
+                // A press too short to talk isn't worth a buzz.
+                if (press != null) delay(HOLD - (SystemClock.elapsedRealtime() - pressed))
+                if (state == State.Listening) buzz()
                 if (new.refusal != null && new.backup == null) stopRefused()
             }
         }
@@ -557,8 +745,9 @@ class DictationService : AccessibilityService() {
     private fun finish() {
         val current = take ?: return
         current.recorder.stop()
+        current.stop = note() // Before anything else: a tap from here on doesn't change where the text goes.
         state = State.Finishing
-        bar.working()
+        pill.working()
         val stopped = SystemClock.elapsedRealtime()
         current.formatAhead()
         work = scope.launch {
@@ -595,7 +784,7 @@ class DictationService : AccessibilityService() {
         val current = take ?: return
         hold?.cancel()
         state = State.Finishing
-        bar.working()
+        pill.working()
         work = scope.launch { transcribeAgain(current) }
     }
 
@@ -612,18 +801,18 @@ class DictationService : AccessibilityService() {
         } catch (e: IOException) {
             Log.w(TAG, "Transcription failed: ${e.javaClass.simpleName}")
             // It is kept until it goes through or is deleted, even if Android stops the app meanwhile.
-            val saved = current.saved ?: if (current.target.await().secret) null else history.savePending(current.recording)
+            val saved = current.saved ?: if (current.secret()) null else history.savePending(current.recording)
             state = State.Failed
             current.saved = saved
             settings.trouble = when {
                 saved != null -> Trouble.of(e)
-                current.target.await().secret -> Trouble.Private
+                current.secret() -> Trouble.Private
                 else -> Trouble.NoRoom
             }
-            bar.failed()
+            pill.failed(::retry, ::dismiss)
             // Without room to save it, it stays until the user decides.
             if (saved != null) after(TIME_TO_CHOOSE) { release() }
-            else if (current.target.await().secret) after(30_000) { end() }
+            else if (current.secret()) after(30_000) { end() }
         }
     }
 
@@ -635,12 +824,16 @@ class DictationService : AccessibilityService() {
 
     private suspend fun deliver(current: Take, transcript: String, trouble: Trouble? = null) {
         timing("transcript")
-        val target = current.target.await()
-        val cleaned = withTimeoutOrNull(6_000L + 2 * transcript.length) { current.cleanedUp(transcript, target.place) }
+        val start = current.start.await()
+        val stop = current.stop?.await() ?: start
+        val target = current.target()
+        val place = target.place
+        val secret = current.secret()
+        val cleaned = withTimeoutOrNull(6_000L + 2 * transcript.length) { current.cleanedUp(transcript, place) }
         timing("formatted")
-        val text = target.place.constrain(if (transcript.isBlank()) "" else cleaned ?: transcript)
+        val text = place.constrain(if (transcript.isBlank()) "" else cleaned ?: transcript)
         settings.trouble = trouble ?: Trouble.GroqKey.takeIf { cleaned == null && transcript.isNotBlank() && cleaner.refused(settings.groqKey) }
-        if (!target.secret && transcript.isNotBlank()) withContext(Dispatchers.IO) {
+        if (!secret && transcript.isNotBlank()) withContext(Dispatchers.IO) {
             val saved = current.saved
             if (saved == null) history.add(Said(System.currentTimeMillis(), text.ifBlank { transcript }, transcript.takeIf { it != text }))
             else try {
@@ -650,7 +843,12 @@ class DictationService : AccessibilityService() {
             }
         }
         current.typing = true
-        val typed = if (text.isEmpty()) null else insert(target, text)
+        val now = if (text.isEmpty()) Spot.None else here()
+        fun outcome(unchanged: Boolean) = decide(start.spot, stop.spot, now, unchanged, settings.autoCopy)
+        var outcome = outcome(editor.epoch == target.epoch && editor.revision == target.revision && !editor.composing)
+        val typed = if (text.isEmpty() || outcome != Outcome.Insert) null else insert(target, text)
+        // The field turned out to have changed after all.
+        if (outcome == Outcome.Insert && typed == null) outcome = outcome(false)
         timing(when {
             typed != null -> "confirmed"
             current.dispatched -> "unconfirmed"
@@ -661,17 +859,18 @@ class DictationService : AccessibilityService() {
         when {
             // Nothing was heard, or only words like "um".
             text.isEmpty() -> Unit
-            typed == null && !current.dispatched && !target.secret -> recover(text)
-            typed == null && !target.secret -> {
-                news = text
-                tellNews()
+            typed != null -> {
+                buzz()
+                pill.inserted(undo = { putAway(); undo(target, typed) }, dismiss = ::putAway)
+                after(TIME_TO_CHOOSE, pill::idle)
             }
-            typed == null && editor.epoch == target.epoch -> offer(KeyboardBar.Choice.Copy) { copy(text) }
-            typed == null -> Unit
-            else -> {
-                bar.haptic()
-                offer(KeyboardBar.Choice.Undo) { undo(target, typed) }
-            }
+            // It may well be there. Copied by itself, it would look as if it weren't.
+            current.dispatched -> offerCopy(text)
+            outcome == Outcome.Refuse -> refuse(listOf(start.spot, stop.spot, now).first { it.refused })
+            // Nobody would see it happen.
+            !awake() -> if (!secret) news = text
+            outcome == Outcome.Copy -> copyNow(text)
+            else -> offerCopy(text)
         }
         // There is a connection, so whatever else is waiting can go too.
         outbox.send()
@@ -681,7 +880,7 @@ class DictationService : AccessibilityService() {
     private suspend fun insert(target: Target, text: String): Typed? {
         val before = around() ?: return null
         val connection = inputMethod?.currentInputConnection ?: return null
-        if (!eligible() || !bar.visible || editor.epoch != target.epoch || !editor.unchanged(target.revision, target.around, before)) return null
+        if (!eligible() || editor.epoch != target.epoch || !editor.unchanged(target.revision, target.around, before)) return null
         val fitted = if (Place.literal(checkNotNull(field).inputType)) text else Tidy.fit(text, before.before, before.after)
         take?.dispatched = true
         timing("commit")
@@ -695,43 +894,6 @@ class DictationService : AccessibilityService() {
         return null
     }
 
-    /** Only a take that has never been dispatched may be explicitly redirected. */
-    private fun recover(text: String) {
-        recovery = text
-        bar.recover { resolveRecovery(insert = false) }
-        recoveryTimer?.cancel()
-        recoveryTimer = scope.launch {
-            delay(30_000)
-            clearRecovery()
-        }
-    }
-
-    private fun clearRecovery() {
-        recoveryTimer?.cancel()
-        recovery = null
-        bar.idle()
-    }
-
-    private fun resolveRecovery(insert: Boolean) {
-        val text = recovery ?: return
-        val info = field ?: return
-        if (!eligible() || !bar.visible) return
-        if (!insert) {
-            clearRecovery()
-            return copy(text)
-        }
-        val epoch = editor.epoch
-        scope.launch {
-            val near = around()
-            if (recovery != text) return@launch // It was tapped twice.
-            val connection = inputMethod?.currentInputConnection
-            if (connection == null || editor.composing || editor.epoch != epoch) return@launch bar.haptic(HapticFeedbackConstants.REJECT)
-            clearRecovery()
-            val held = Place.of(info, near).constrain(text)
-            connection.commitText(if (near == null || Place.literal(info.inputType)) held else Tidy.fit(held, near.before, near.after), 1, null)
-        }
-    }
-
     private fun undo(target: Target, typed: Typed) {
         work = scope.launch {
             val old = typed.text
@@ -739,7 +901,7 @@ class DictationService : AccessibilityService() {
             val connection = inputMethod?.currentInputConnection
             val sameField = eligible() && editor.epoch == target.epoch && typed.revision == editor.revision && !editor.composing
             val untouched = around != null && target.around?.let { editor.confirms(it, old, around) } == true
-            if (connection == null || !sameField || !untouched) return@launch bar.haptic(HapticFeedbackConstants.REJECT)
+            if (connection == null || !sameField || !untouched) return@launch buzz(HapticFeedbackConstants.REJECT)
             // No waiting from here on: a new take cancels this, and mustn't do so with the old text gone and the new not there.
             if (old.isNotEmpty()) connection.deleteSurroundingText(old.length, 0)
             if (typed.replaced.isNotEmpty()) connection.commitText(typed.replaced, 1, null)
@@ -765,9 +927,9 @@ class DictationService : AccessibilityService() {
     /** Once there is a keyboard to show it on, and nothing else to show. */
     private fun tellNews() {
         val text = news ?: return
-        if (recovery != null || state != State.Idle || !bar.visible || hold?.isActive == true) return
+        if (state != State.Idle || !bar.visible || hold?.isActive == true) return
         news = null
-        offer(KeyboardBar.Choice.Copy) { copy(text) }
+        offerCopy(text)
     }
 
     private val reads = Dispatchers.IO.limitedParallelism(2)
@@ -790,9 +952,8 @@ class DictationService : AccessibilityService() {
         }
     }
 
-    /** The cross on the bar. */
+    /** The cross beside the pill, and a tap on one that has nothing more to give. */
     private fun dismiss() {
-        if (recovery != null) return clearRecovery()
         val current = take
         when {
             current?.typing == true -> Unit
@@ -808,12 +969,16 @@ class DictationService : AccessibilityService() {
                 canceled = current
                 take = null
                 end()
-                hold?.cancel()
-                bar.offer(KeyboardBar.Choice.Undo) { goOnWith(current) }
+                val forget = {
+                    canceled = null
+                    current.close()
+                    putAway()
+                }
+                pill.canceled(undo = { goOnWith(current) }, dismiss = forget)
                 after(TIME_TO_CHOOSE) {
                     canceled = null
                     current.close()
-                    bar.idle()
+                    pill.idle()
                 }
             }
             else -> {
@@ -828,8 +993,9 @@ class DictationService : AccessibilityService() {
         hold?.cancel()
         canceled = null
         take = current
+        if (current.stop == null) current.stop = note()
         state = State.Finishing
-        bar.working()
+        pill.working()
         work = scope.launch {
             current.drain()
             timing("drained")
@@ -849,30 +1015,52 @@ class DictationService : AccessibilityService() {
         take?.close()
         take = null
         state = State.Idle
-        bar.idle()
+        pill.idle()
         updateBar()
     }
 
-    private fun offer(choice: KeyboardBar.Choice, then: () -> Unit) {
-        bar.offer(choice) {
-            hold?.cancel()
-            bar.idle()
-            then()
+    private fun putAway() {
+        hold?.cancel()
+        pill.idle()
+    }
+
+    private fun offerCopy(text: String) {
+        pill.offerCopy(copy = { copyNow(text) }, dismiss = ::putAway)
+        after(TIME_TO_PASTE, pill::idle)
+    }
+
+    private fun copyNow(text: String) {
+        if (!copy(text)) {
+            buzz(HapticFeedbackConstants.REJECT)
+            return offerCopy(text)
         }
-        after(TIME_TO_CHOOSE, bar::idle)
+        buzz()
+        pill.copied(::putAway)
+        after(TIME_TO_SEE, pill::idle)
+    }
+
+    /** Nothing is recorded, inserted or copied here. */
+    private fun refuse(spot: Spot) {
+        buzz(HapticFeedbackConstants.REJECT)
+        pill.problem(if (spot == Spot.Password) R.string.not_in_passwords else R.string.not_in_app, ::putAway)
+        after(TIME_TO_SEE, pill::idle)
     }
 
     /** There is no recording to send again, so trying again means a new take. */
     private fun problem(trouble: Trouble) {
         settings.trouble = trouble
-        bar.failed()
-        after(TIME_TO_SEE, bar::idle)
+        pill.problem(when (trouble) {
+            Trouble.Silence -> R.string.no_sound
+            Trouble.NoStart, Trouble.Restricted -> R.string.no_microphone
+            else -> R.string.not_sent
+        }, ::putAway)
+        after(TIME_TO_SEE, pill::idle)
     }
 
     /** Android knows who needs more time than this. */
     private fun after(milliseconds: Int, then: () -> Unit) {
         val time = getSystemService(AccessibilityManager::class.java)
-            .getRecommendedTimeoutMillis(milliseconds, AccessibilityManager.FLAG_CONTENT_ICONS or AccessibilityManager.FLAG_CONTENT_CONTROLS)
+            .getRecommendedTimeoutMillis(milliseconds, AccessibilityManager.FLAG_CONTENT_ICONS or AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS)
         hold?.cancel()
         hold = scope.launch {
             delay(time.toLong())
@@ -883,28 +1071,32 @@ class DictationService : AccessibilityService() {
         }
     }
 
-    private fun isPassword(type: Int): Boolean {
-        val variation = type and InputType.TYPE_MASK_VARIATION
-        return when (type and InputType.TYPE_MASK_CLASS) {
-            InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
-            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            else -> false
-        }
-    }
-
     companion object {
         private const val TAG = "SoonerSaid"
         private const val MAX_SECONDS = 600
         /** Where Android puts the arrow that hides the keyboard. */
         private const val ARROW_ROW = "android:id/input_method_navigation_bar_view"
+        /** Shorter than this, a button that is held to talk was only touched. */
+        private const val HOLD = 300L
         private const val TIME_TO_SEE = 2_500
         private const val TIME_TO_CHOOSE = 6_000
+        private const val TIME_TO_PASTE = 30_000
 
         /** Main thread only. */
         private val connectionState = kotlinx.coroutines.flow.MutableStateFlow(false)
         val connected: kotlinx.coroutines.flow.StateFlow<Boolean> = connectionState
+        /** Whether the microphone is on, or about to be. */
+        private val recordingState = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val recording: kotlinx.coroutines.flow.StateFlow<Boolean> = recordingState
+
+        /** A tap from elsewhere, perhaps on the [shade], which goes first. False when the service isn't there. */
+        fun toggle(shade: Boolean = false): Boolean {
+            val service = running ?: return false
+            if (shade) service.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+            service.toggle()
+            return true
+        }
+
         internal val showing get() = running?.bar?.visible == true
         private var running: DictationService? = null
 

@@ -6,6 +6,7 @@ import javax.imageio.ImageIO;
 class VerifyScreens {
     public static void main(String[] args) throws Exception {
         compare("bar", "tools/screens/bar.png");
+        compare("pill", "tools/screens/pill.png");
         compare("setup3", ".github/readme/button.png");
         compare("style", "tools/screens/style.png");
     }

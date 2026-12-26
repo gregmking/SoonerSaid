@@ -14,17 +14,20 @@
 </p>
 
 Sooner Said adds a quote mark button near the start of a compatible keyboard’s bottom row. Tap the opening mark, talk, and tap the
-closing one. What you said appears in the text field, in your own words, properly written down.
+closing one. What you said appears in the text field, in your own words, properly written down. You can also start with a button on
+the side of your phone, a home screen widget or a quick settings tile, with or without a keyboard.
 
 - **Your own words.** Cleanup aims to preserve your wording and keep questions as questions. Check names and numbers before sending.
 - **Clean text.** Filler, stumbles and repeats go, and when you correct yourself, only the correction stays. Punctuation,
   spelling and names are put right, and longer dictation gets paragraphs and lists.
 - **It fits in.** Dictate into the middle of a sentence, a search box or an email, and the text suits the spot.
 - **Your own keyboard.** There is no keyboard to switch to. The button comes and goes with the one you have.
+- **Hold to talk.** Any extra button that your phone passes on can start dictation: hold it, talk, let go. On phones whose button
+  can only open an app, let it open “Dictate”. Some phones have their own use for the button, which you can turn off in their settings.
 - **Quick.** Speech is transcribed while you talk, so there is little left to do when you finish.
 - **Your languages.** With several on your phone, you can switch between them, also in the middle of a sentence.
 - **Your names and terms**, from a list you keep in the app.
-- **Recovery.** Undo a confirmed insertion or copy recent results and original transcripts. Interrupted dictations can be recovered without overwriting your clipboard.
+- **Recovery.** Undo a confirmed insertion or copy recent results and original transcripts. Without a text field, what you said is copied to the clipboard. That can be turned off.
 
 After setup, say "new line", "new paragraph" or "scratch that" when you need them.
 
@@ -41,7 +44,7 @@ After setup, say "new line", "new paragraph" or "scratch that" when you need the
 Both services have free plans with monthly or daily limits. Beyond those you pay them, not this app. The main screen shows
 what is left: your ElevenLabs credits, if the key may read your user account, and your Groq requests.
 
-Adjust horizontal placement under Button. A keyboard without an identifiable usable area may have no button. If it sits wrong on yours, please [open an issue](https://github.com/gregmking/SoonerSaid/issues).
+Adjust horizontal placement under Ways to start, Keyboard button. A keyboard without an identifiable usable area may have no button. If it sits wrong on yours, please [open an issue](https://github.com/gregmking/SoonerSaid/issues).
 
 ## Privacy
 
@@ -52,8 +55,8 @@ its button and type into the field you're using. It excludes editors marked as p
 
 ## How it works
 
-1. `DictationService`, an accessibility service, puts the button on the keyboard (`KeyboardBar`). A non-focusable Android 17 view host attaches drawing and touch to the IME window (`KeyboardSurface`). While you talk, a pen
-   writes between the quote marks, larger as you get louder (`PenLine`). The words themselves come when you finish.
+1. `DictationService`, an accessibility service, puts the button on the keyboard (`KeyboardBar`). A non-focusable Android 17 view host attaches drawing and touch to the IME window (`KeyboardSurface`). It starts and finishes, and never changes size. While you talk, a pen
+   writes on a small pill at the left of the screen, larger as you get louder (`Pill`, `PenLine`). Undo, retry and copy show there too. The words themselves come when you finish.
 2. Speech goes to ElevenLabs Scribe while you talk (`Transcriber`). When the service thinks you are done, the
    text is settled right away, so there is often nothing left to wait for when you tap. The `Recording` leads: if the
    connection drops, it is opened again and goes on from the last words the service had. If that fails too, the part
@@ -64,7 +67,9 @@ its button and type into the field you're using. It excludes editors marked as p
 4. `Fidelity` rejects suspect changes to numbers, meaning and protected words. `Sense` checks that the answer still has your words, and isn't a reply, a rewording or a summary. If it fails, the second
    model is asked. When a lot is missing, both have to agree that you took it back. If neither helps, or Groq can't be
    reached, the transcript is typed as it is.
-5. `EditorSession` checks the destination and selection before a single commit. `Tidy` adds spaces for prose. Closing the keyboard stops capture. If the destination changes, use the arrow to insert here, the copy icon to copy, or the cross to dismiss. If a commit is unconfirmed, only Copy is offered.
+5. `EditorSession` checks the destination and selection before a single commit. `Tidy` adds spaces for prose. Recording goes on when the keyboard closes. If the destination changes or there is none, the text is copied, and if a commit is unconfirmed, the pill offers to copy it (`Delivery`).
+
+The keyboard button, an action button (`ActionKey`), the widget (`DictateWidget`), the tile (`DictateTile`) and the “Dictate” app (`DictateActivity`) all start and finish the same take in `DictationService`.
 
 What is left of your plans comes from the services themselves (`Usage`). ElevenLabs is asked only
 while the main screen is open; how many hours the credits last is an estimate, from the prices in `Credits.Plan`. Groq
@@ -82,7 +87,7 @@ The prompt controls style. Keep factual safeguards in Fidelity and update its te
 
 [`tools/checks.json`](tools/checks.json) lists what `Sense` has to say about a number of answers.
 
-`Setup` has the guided setup, `Home` the main screen and settings, `UsagePanel` what is left of your plans, `Look` and
+`Setup` has the guided setup, `Home` the main screen and settings, `Ways` the ways to start, `UsagePanel` what is left of your plans, `Look` and
 `ButtonLook` the colors and shared parts. The tests draw every screen and button state into `app/build/screens`.
 
 ## Build

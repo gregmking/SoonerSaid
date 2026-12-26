@@ -14,12 +14,13 @@ version and keyboard next to anything that is off.
       the phone, after a dictation, after a password field, and when an app opens with the keyboard after another app was
       swiped away with it. It keeps its place in the keyboard while the app is swiped up, held, and in recent apps.
 
-- [ ] The bar grows out of the button and shrinks back into it without a flicker, also when the keyboard is reopened right
-      after
-- [ ] The keyboard's own keys beside the bar still work while it is open
-- [ ] Close the keyboard mid-dictation. Capture stops. Reopen and verify recovery without automatic insertion.
+- [ ] The pill comes and goes without a flicker, stays in one place when the keyboard opens or closes, and is clear of the
+      camera and the navigation bar in landscape
+- [ ] The app beside, above and below the pill still takes taps, and the keyboard stays open
+- [ ] Nothing of the pill is on the lock screen, also when the phone is locked in the middle of a take
+- [ ] Close the keyboard mid-dictation. Capture goes on, and the text still goes in at the cursor. Switch apps instead, and it is copied.
 
-On each: the button is beside the arrow that hides the keyboard, covers no key, opens the bar, and goes away with the keyboard.
+On each: the button is beside the arrow that hides the keyboard, covers no key, keeps its size, and goes away with the keyboard.
 
 ## Typing
 
@@ -39,11 +40,20 @@ On each: the button is beside the arrow that hides the keyboard, covers no key, 
 - [ ] A Bluetooth headset is connected
 - [ ] Cancel, then **Undo**
 
+## Ways to start
+
+- [ ] Widget on the home screen: tap, talk, tap. "Copied", and it pastes. It turns pink while recording, also when started with something else
+- [ ] Quick settings tile over an app with a field: the shade closes, and the text goes in the field
+- [ ] Action button, held with and without a keyboard: the first word is there, and letting go finishes. A short press does nothing
+- [ ] Volume keys, and typing on a Bluetooth keyboard, are as quick as ever with a button chosen
+- [ ] "Dictate" as an app, from the phone's own button setting
+- [ ] After an update from 1.3.0: the service is still on, "What's new" shows once, and nothing was copied before that
+
 ## Without a connection
 
-- [ ] Airplane mode: the retry button shows, the main screen says why, and the button works again after a few seconds
+- [ ] Airplane mode: the pill says "Not sent" and offers to try again, the main screen says why, and the button works again after a few seconds
 - [ ] Two recordings are waiting under "Recent dictations", also after a restart of the phone
-- [ ] Back online: both become text, and the copy button shows
+- [ ] Back online: both become text, and the pill offers to copy
 - [ ] From Wi-Fi to mobile data in the middle of a sentence
 
 ## Services

@@ -2,31 +2,14 @@ package com.gregmking.soonersaid
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
 import android.view.ViewGroup
-import androidx.core.graphics.withClip
 
 /**
- * What the bar is drawn on: as wide as the keyboard, and see-through but for the bar. So the bar can change its size without
- * its window doing so, which would stutter. Children are centered from top to bottom, and put in place with their translation.
+ * Larger than what can be seen on it, so that things can move and change size without their window doing so, which would
+ * stutter. Children are centered from top to bottom, and put in place with their translation.
  */
 @SuppressLint("ViewConstructor")
-class Strip(context: Context) : ViewGroup(context) {
-    /** Where the bar is, on the way from one size to another too. */
-    val bar = RectF()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shape = Path()
-
-    var color = Color.TRANSPARENT
-        set(value) {
-            field = value
-            invalidate()
-        }
-
+open class Strip(context: Context) : ViewGroup(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
         fun exactly(size: Int) =
@@ -39,16 +22,5 @@ class Strip(context: Context) : ViewGroup(context) {
             val above = (bottom - top - measuredHeight) / 2
             layout(0, above, measuredWidth, above + measuredHeight)
         }
-    }
-
-    override fun dispatchDraw(canvas: Canvas) {
-        // Only the button, which has a shape of its own.
-        if (color == Color.TRANSPARENT) return super.dispatchDraw(canvas)
-        val radius = bar.height() / 2
-        paint.color = color
-        canvas.drawRoundRect(bar, radius, radius, paint)
-        shape.rewind()
-        shape.addRoundRect(bar, radius, radius, Path.Direction.CW)
-        canvas.withClip(shape) { super.dispatchDraw(canvas) }
     }
 }

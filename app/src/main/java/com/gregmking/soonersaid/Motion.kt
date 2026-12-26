@@ -1,6 +1,5 @@
 package com.gregmking.soonersaid
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -15,7 +14,6 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 /** Goes to its target like a spring that doesn't bounce. The target may change on the way: it goes on from where it is. */
 class Spring(private val near: Float = 0.5f) {
@@ -71,7 +69,7 @@ class Fade {
     }
 }
 
-/** Something on the bar. It appears where it belongs, moves if it was there already, and leaves from where it was. */
+/** Something on the pill. It appears where it belongs, moves if it was there already, and leaves from where it was. */
 class Part<out V : View>(val view: V, private val pressable: Boolean = false, private val spoken: Boolean = true) {
     private val x = Spring()
     private val fade = Fade()
@@ -174,36 +172,25 @@ class Swap(private val before: Drawable, val after: Drawable) : Drawable(), Draw
     override fun unscheduleDrawable(who: Drawable, what: Runnable) = unscheduleSelf(what)
 }
 
-/** Three dots that take turns, for as long as there is something to wait for. */
+/** Three dots, for as long as there is something to wait for. They stand still: what moves is on the pill. */
 class Dots(context: Context) : Drawable() {
     private val density = context.resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var color = 0
-    private var opacity = 255
-    private val since = SystemClock.uptimeMillis()
 
     override fun draw(canvas: Canvas) {
-        val still = !ValueAnimator.areAnimatorsEnabled()
-        val time = (SystemClock.uptimeMillis() - since) / 1000f
-        for (i in 0..2) {
-            val strength = if (still) 1f else 0.65f + 0.35f * sin(time * 7 - i * 0.9f)
-            paint.color = color
-            paint.alpha = ((color ushr 24) * strength * opacity / 255).toInt()
-            canvas.drawCircle(bounds.exactCenterX() + (i - 1) * 7 * density, bounds.exactCenterY(), 1.7f * density, paint)
-        }
-        if (!still) invalidateSelf()
+        for (i in -1..1) canvas.drawCircle(bounds.exactCenterX() + i * 7 * density, bounds.exactCenterY(), 1.7f * density, paint)
     }
 
     override fun getIntrinsicWidth() = (24 * density).toInt()
     override fun getIntrinsicHeight() = intrinsicWidth
 
     override fun setTintList(tint: ColorStateList?) {
-        color = tint?.defaultColor ?: 0
+        paint.color = tint?.defaultColor ?: 0
         invalidateSelf()
     }
 
     override fun setAlpha(alpha: Int) {
-        opacity = alpha
+        paint.alpha = alpha
         invalidateSelf()
     }
 

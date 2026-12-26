@@ -213,26 +213,18 @@ fun ButtonPicture(look: ButtonLook, dark: Boolean, position: Float = 0f) = BoxWi
     }
 }
 
+/** The pill while someone talks, and the button beside it. */
 @Composable
-fun BarPicture(look: ButtonLook, position: Float = 0f) = BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val width = minOf(maxWidth.value, 200f)
-    val start = (anchor(maxWidth.value + 16f, position) - 10f).coerceIn(0f, maxWidth.value - width)
-    Row(
-        Modifier.padding(start = start.dp).width(width.dp).height(48.dp).background(Color(look.bar), CircleShape).padding(end = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(44.dp), Alignment.Center) { Glyph(R.drawable.ic_close, Color(look.onBar)) }
-        Quote(true, 17.dp, Color(look.mark))
-        val density = LocalDensity.current.density
-        val writing = remember(density) { Handwriting(density) }
-        Canvas(Modifier.weight(1f).height(48.dp)) {
-            drawIntoCanvas {
-                writing.draw(it.nativeCanvas, size.width, size.height, look.onBar, look.mark, Handwriting.SAMPLE_TIME, size = Handwriting::sample)
-            }
+fun PillPicture(look: ButtonLook) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val density = LocalDensity.current.density
+    val writing = remember(density) { Handwriting(density) }
+    Canvas(Modifier.size(112.dp, 52.dp).background(Color(look.bar), CircleShape).padding(horizontal = 4.dp)) {
+        drawIntoCanvas {
+            writing.draw(it.nativeCanvas, size.width, size.height, look.onBar, look.mark, Handwriting.SAMPLE_TIME, size = Handwriting::sample)
         }
-        Box(Modifier.size(60.dp, 44.dp).background(Color(look.end), CircleShape), Alignment.Center) {
-            Quote(false, 16.dp, Color(look.onEnd))
-        }
+    }
+    Box(Modifier.size(48.dp).background(Color(look.end), CircleShape), Alignment.Center) {
+        Glyph(R.drawable.ic_close, Color(look.onEnd), Modifier.size(22.dp))
     }
 }
 
