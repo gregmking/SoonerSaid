@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The settings hold API keys, so they stay on this phone. -->
+<!-- The settings hold the Gemini key, so they stay on this phone. -->
 <data-extraction-rules>
     <cloud-backup><exclude domain="sharedpref" path="." /></cloud-backup>
     <device-transfer><exclude domain="sharedpref" path="." /></device-transfer>

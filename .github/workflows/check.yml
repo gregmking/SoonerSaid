@@ -18,15 +18,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Check the cleanup cases
-        run: python3 tools/evaluate.py --check
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
+      - name: Android lint
+        run: ./gradlew --no-build-cache --max-workers=1 :app:lintDebug
       - name: Test and build
-        run: ./gradlew --no-build-cache :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+        run: ./gradlew --no-build-cache :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
       - name: Compare keyboard and setup renders
         run: java tools/VerifyScreens.java
       - name: Keep the drawn screens and test report

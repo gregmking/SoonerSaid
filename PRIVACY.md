@@ -1,53 +1,20 @@
-# Sooner Said privacy policy
+# Sooner Said privacy
 
-Effective December 25, 2026.
+Sooner Said has no account system, backend, ads, analytics or crash reporting. It connects directly to Google using the Gemini API key you enter.
 
-Sooner Said has no accounts, no ads, no analytics and no crash reporting. The developer receives no data from it.
+## What Google receives
+
+The app verifies your key with a Gemini Live session without microphone audio. When you dictate, the app streams microphone audio. Google detects the language and returns formatted text. A new session starts for each recording. The app does not send the text around the cursor, your selection, the active app name or your dictation history.
+
+Cancel stops the stream. It cannot withdraw data already transmitted. Retrying a recording sends its audio again using the current key. Your Google project may incur charges.
+
+Check the [Gemini API terms](https://ai.google.dev/gemini-api/terms) for data use, retention and regional exceptions. Google may use unpaid API submissions to improve its products and human reviewers may see them. Avoid sensitive dictation. Google describes separate data protections and limited logging for paid services.
 
 ## What stays on your phone
 
-Your API keys, settings, list of names and terms, a count of the seconds you dictated this month, what the services last
-said about your plan and what is left of it, and what kind of thing went wrong with your last dictation, if anything,
-are kept in the app's private storage. The last ten results and their original transcripts are stored for recovery. API keys, newly saved recordings and recent results use Android Keystore-backed encryption. Earlier recordings remain in app-private storage until processed or deleted. You can clear them under "Recent dictations". What you dictate where an app asks keyboards not to remember, such
-as in a private browser tab, is excluded from history and offline audio storage. All of this is left out of
-Android's backups and transfers to a new phone.
-
-Recordings are held in memory only while a dictation is being handled, or for a few seconds after you cancel one, so that
-you can undo that. One that couldn't be sent is saved in the app's private storage. It is sent when there is a connection
-again, and removed after successful processing or when you delete it under "Recent dictations". Pending recordings are removed after seven days, the next time the app starts or tries to send them. Canceling cannot recall audio or partial transcripts already transmitted.
-
-The app writes how long each dictation took, and any errors, to Android's system log. It never logs what you said.
-
-## What leaves your phone
-
-Everything below goes over an encrypted connection, using your own keys and under your own accounts with these services.
-
-- **[ElevenLabs](https://elevenlabs.io/privacy-policy), when you dictate.** It receives your voice from when you tap the
-  opening quote mark until you finish or cancel, up to 50 characters before the cursor, your language setting, and your
-  list of names and terms.
-- **[Groq](https://groq.com/privacy-policy), only if you add a Groq key.** To clean up what you said and fit it in, it
-  receives the transcript, up to 300 characters before the cursor and 100 after it, the name of the app you are typing in,
-  the kind of field and its label, and your list of names and terms. Parts of a transcript may be sent while you are still
-  talking. When ElevenLabs can't transcribe a recording, for example because your credit has run out, Groq receives the
-  recording as well, with your language setting.
-
-When the page with your keys is open, each key is also sent to its own service to check that it works. While the main
-screen is open, your ElevenLabs key is used to ask ElevenLabs for your plan and how much of it is used.
-
-Like any online service, both see your phone's IP address. How long they keep what you send, and what they use it for, is
-up to their terms and your account settings with them.
-
-## The accessibility service
-
-Android calls Sooner Said's keyboard button an accessibility service. The app uses it to see when a keyboard is open, show
-the button on it, read the text next to the cursor so that what you say fits in, and type or copy what you said.
-When the cursor is in no field, it looks at which app is in front and whether a password field has the cursor, so that nothing is recorded or copied there.
-The button is hidden in fields marked as passwords. An app may label a field incorrectly. Exclude apps by package name under Language and accounts. Turning off nearby text sharing keeps surrounding text and field metadata out of provider requests. The app may still compare nearby and selected text locally to avoid inserting into the wrong field. When there is no field for the text, it is copied to the clipboard, which replaces what was there. It is marked as sensitive. What you say in a private field is only copied when you tap Copy. You can turn copying by itself off under Ways to start.
-
-If you choose a button on your phone to start dictation, Android passes the presses of the phone's physical keys by the app until
-you remove it. The app only compares each one with the button you chose. It acts on that one, and doesn't keep, log or send any of them. While the page that asks for a button is open, it listens for the button you press. Without a chosen button, Android passes no keys on.
-
-## Changes and questions
-
-A changed policy is posted here with a new date. For questions, open an issue at
-[github.com/gregmking/SoonerSaid](https://github.com/gregmking/SoonerSaid/issues).
+- The API key, ten most recent completed dictations and saved recordings use Android Keystore-backed encryption. The running app can access your key. Settings and the last error category are in private app storage. Android backup is disabled.
+- Audio stays in memory while recording and briefly after cancellation for Undo. If transcription fails, the app can save encrypted audio and retry automatically. Pending recordings expire after seven days on the next startup or retry check. Delete them in **Recent dictations**. Clear the history separately.
+- Password fields block new recordings. A private editor that asks keyboards not to remember content still uses Google for dictation. The app excludes that dictation from saved history and pending files.
+- The accessibility service checks the focused field, keyboard and nearby text locally to position the button, avoid unsafe fields, insert text and verify delivery. It can recognize a hardware button you select. It does not log keystrokes.
+- When no editor is available, the app may copy the result to the system clipboard. You can disable automatic copying in **Ways to start**. Other apps with clipboard access may see copied text.
+- Diagnostic logs include timings, state changes and error categories. The app does not log microphone audio, Gemini messages, text field contents or API keys.

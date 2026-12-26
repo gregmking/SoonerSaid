@@ -80,17 +80,17 @@ private val AppFont = FontFamily(
 
 class Palette(
     val ground: Color, val ink: Color, val soft: Color, val line: Color, val accent: Color, val field: Color,
-    val panel: Color, val onPanel: Color, val track: Color, val fill: Color,
+    val panel: Color, val onPanel: Color,
 )
 
 private val Day = Palette(
     ground = Color.White, ink = Ink, soft = Color(0xFF555A70), line = Color(0xFFDCDFEE), accent = Blue, field = Color.White,
-    panel = Pink, onPanel = Ink, track = Color.White, fill = Blue,
+    panel = Pink, onPanel = Ink,
 )
 private val Night = Palette(
     ground = Color(0xFF111218), ink = Color(0xFFF3F3F8), soft = Color(0xFFB0B3C4), line = Color(0xFF2B2D38),
     accent = Color(0xFFAAB4FF), field = Color(0xFF1D1F29),
-    panel = Color(0xFF3B1D2A), onPanel = Pink, track = Color(0xFF6B3A4D), fill = Pink,
+    panel = Color(0xFF3B1D2A), onPanel = Pink,
 )
 
 private val LocalPalette = staticCompositionLocalOf { Day }

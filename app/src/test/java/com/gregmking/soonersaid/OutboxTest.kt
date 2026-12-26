@@ -10,7 +10,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
-import okhttp3.Headers.Companion.headersOf
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,22 +29,21 @@ class OutboxTest {
     /** When each recording that was tried was made. */
     private val tried = mutableListOf<Long>()
     private var ready = true
-    private var backup = false
 
     @After fun clean() {
         folder.deleteRecursively()
     }
 
-    /** Returns once it has gone through, or given up. [answer] throws what the services say. */
+    /** Returns once it has gone through, or given up. [answer] throws the Gemini error. */
     private suspend fun go(answer: (File) -> Unit = {}) = coroutineScope { outbox(this, answer).send() }
 
-    private fun outbox(scope: CoroutineScope, answer: (File) -> Unit) = Outbox(scope, history, { ready }, { backup }) { file, _ ->
+    private fun outbox(scope: CoroutineScope, answer: (File) -> Unit) = Outbox(scope, history, { ready }) { file, _ ->
         tried += file.madeAt
         answer(file)
         history.drop(file)
     }
 
-    private fun refusal(code: Int) = HttpError(code, headersOf())
+    private fun refusal(code: Int) = GeminiError(code)
 
     @Test fun `what is saved while another is being sent goes along`() = runTest {
         history.save(sound, 1)
@@ -62,13 +60,10 @@ class OutboxTest {
         assertEquals(360_000L, currentTime)
     }
 
-    @Test fun `without credit it only tries again when there is a backup`() = runTest {
+    @Test fun `denied access stops automatic retries`() = runTest {
         history.save(sound, 1)
-        go { throw refusal(402) }
+        go { throw refusal(403) }
         assertEquals(1, tried.size)
-        backup = true
-        go { throw refusal(402) }
-        assertEquals(1 + 4, tried.size)
     }
 
     @Test fun `one that is turned down waits until the user asks`() = runTest {
@@ -89,7 +84,7 @@ class OutboxTest {
     }
 
     @Test fun `one that can't be read stops nothing`() = runTest {
-        File(folder, "unsent/1.pcm").mkdirs() // Reading that fails.
+        File(folder, "pending/1.take").mkdirs() // Reading that fails.
         history.save(sound, 2)
         go()
         assertEquals(listOf(2L), tried)

@@ -22,7 +22,7 @@ def report(lines):
             start = None
         elif event == "state Finishing":
             stop = now
-        elif event in ("drained", "transcript", "formatted", "commit", "confirmed", "unconfirmed", "withheld"):
+        elif event in ("drained", "sent", "transcript", "commit", "confirmed", "unconfirmed", "withheld"):
             counts[event] += 1
             if stop is not None:
                 times["stop to " + event].append(now - stop)

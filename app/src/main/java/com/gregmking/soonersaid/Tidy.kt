@@ -2,7 +2,7 @@ package com.gregmking.soonersaid
 
 import java.lang.Character.UnicodeScript
 
-/** Puts a space between the text and what is around it, where writing needs one. The words themselves are [Cleaner]'s. */
+/** Puts a space between the text and what is around it, where writing needs one. */
 object Tidy {
     fun fit(text: String, before: String, after: String): String {
         if (text.isEmpty()) return text

@@ -117,7 +117,7 @@ class Pill(
     private val right = Spring()
     private val blend = Spring(near = 0.01f)
     private val springs = listOf(right, blend)
-    private val cover = Fade()
+    private val cover = Fade(exitSeconds = 0.14f)
 
     internal val view = Drawn().apply {
         addView(pen, ViewGroup.LayoutParams((LEAST - 2 * PEN_RIM).dp(), HEIGHT.dp()))
@@ -171,11 +171,7 @@ class Pill(
         set(Face(null, R.string.finishing, Side.Cancel, { onCancel() }))
     }
 
-    fun inserted(undo: () -> Unit, dismiss: () -> Unit) = set(Face(Message(R.drawable.ic_check, null), R.string.inserted, Side.Undo, undo, dismiss))
-
     fun canceled(undo: () -> Unit, dismiss: () -> Unit) = set(Face(Message(R.drawable.ic_close, null), R.string.canceled, Side.Undo, undo, dismiss))
-
-    fun copied(dismiss: () -> Unit) = set(Face(Message(R.drawable.ic_check, R.string.copied), R.string.copied, onTap = dismiss))
 
     fun offerCopy(copy: () -> Unit, dismiss: () -> Unit) = set(Face(Message(R.drawable.ic_copy, R.string.copy_short), R.string.copy, Side.Dismiss, dismiss, copy))
 
@@ -220,6 +216,7 @@ class Pill(
                 command.cancelPendingInputEvents()
                 command.isPressed = false
             }
+            plate.contentDescription = null
             plate.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
             if (canMove && cover.moving) move() else settle()
             return
@@ -296,7 +293,7 @@ class Pill(
         val text = messages[front].measuredWidth
         val width = when {
             face.message == null -> LEAST.dp()
-            face.message.text == null -> SMALL.dp()
+            face.message.text == null -> ROUND.dp()
             else -> maxOf(LEAST.dp(), text + 2 * face.message.rim.dp())
         }
         right.target = (LEFT.dp() + width).toFloat()
@@ -305,8 +302,12 @@ class Pill(
         if (face.message != null) said[front].at(LEFT.dp() + (width - text) / 2)
         if (face.side != null) round.at((right.target + GAP.dp()).toInt(), away) else round.follow(-away)
         plate.translationX = LEFT.dp().toFloat()
-        plate.layoutParams = plate.layoutParams.apply { this.width = width }
-        whole.set(LEFT.dp().toFloat(), 0f, right.target, HEIGHT.dp().toFloat())
+        val height = minOf(HEIGHT.dp(), width)
+        plate.layoutParams = plate.layoutParams.apply {
+            this.width = width
+            this.height = height
+        }
+        whole.set(LEFT.dp().toFloat(), 0f, right.target, height.toFloat())
     }
 
     private fun open() {
@@ -347,7 +348,9 @@ class Pill(
     }
 
     private fun draw() {
-        view.pill.set(LEFT.dp().toFloat(), 0f, right.value, HEIGHT.dp().toFloat())
+        // Keep the ends round as the recording pill shrinks into the cancel icon.
+        val left = LEFT.dp().toFloat()
+        view.pill.set(left, 0f, right.value, minOf(HEIGHT.dp().toFloat(), right.value - left))
         view.alpha = cover.value
         touch()
         val before = lookBefore ?: return
@@ -357,11 +360,12 @@ class Pill(
     }
 
     private fun touch() {
-        val top = SHADOW.dp()
         val face = face
         val area = Rect()
         if (face != null) {
-            area.set(LEFT.dp(), top, right.value.toInt(), top + HEIGHT.dp())
+            val height = whole.height().toInt()
+            val top = ((HEIGHT + 2 * SHADOW).dp() - height) / 2
+            area.set(LEFT.dp(), top, right.value.toInt(), top + height)
             if (face.side != null) area.right = (button.translationX + ROUND.dp()).toInt()
         }
         window.touchable(area)
@@ -447,7 +451,6 @@ class Pill(
         const val LEFT = 10 // from the edge of the screen
         const val HEIGHT = 52
         const val LEAST = 112 // wide, and while writing
-        const val SMALL = 72 // with only an icon on it
         const val ROUND = 48 // the button
         const val GAP = 6
         const val SHADOW = 26 // above and below, for the shadow

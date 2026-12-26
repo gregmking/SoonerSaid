@@ -200,16 +200,3 @@ fun KeyHelpPage(back: () -> Unit, maker: String = Build.MANUFACTURER) = Settings
     Choice(stringResource(R.string.key_app_switch), stringResource(R.string.key_app_info), DictateActivity.listed(context)) { DictateActivity.list(context, it) }
     Text(stringResource(if (maker.equals("samsung", ignoreCase = true)) R.string.key_app_samsung else R.string.key_app_then))
 }
-
-/** For people who agreed to less than the app does now. */
-@Composable
-fun NewsPage(done: () -> Unit) = SettingsPage(stringResource(R.string.news_title), done) {
-    for ((title, about) in listOf(
-        R.string.news_pill to R.string.news_pill_info, R.string.news_copy to R.string.news_copy_info,
-        R.string.news_front to R.string.news_front_info, R.string.news_ways to R.string.news_ways_info,
-    )) Column {
-        Text(stringResource(title), fontWeight = FontWeight.Bold)
-        Text(stringResource(about), color = palette.soft)
-    }
-    BigButton(stringResource(R.string.news_ok), onClick = done)
-}

@@ -14,18 +14,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,15 +31,15 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Screen { Welcome, Microphone, Button, Blocked, Accounts, Try, Home, Recent, Words, Style, Languages, Ways, Key, KeyHelp, News }
+enum class Screen { Welcome, Microphone, Button, Blocked, ConnectGemini, Try, Home, Recent, Style, Gemini, Ways, Key, KeyHelp }
 
 @Composable
-fun App(elevenLabs: String = ELEVENLABS) {
+fun App() {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
     val history = remember { History.of(context) }
     var settingUp by rememberSaveable { mutableStateOf(!settings.setUp) }
-    var screen by rememberSaveable { mutableStateOf(if (settingUp) Screen.Welcome else if (!settings.told) Screen.News else Screen.Home) }
+    var screen by rememberSaveable { mutableStateOf(if (settingUp) Screen.Welcome else Screen.Home) }
     /** Where trying it out was asked for. */
     var tryFrom by rememberSaveable { mutableStateOf(Screen.Home) }
     var micAllowed by remember { mutableStateOf(context.micAllowed()) }
@@ -59,11 +53,10 @@ fun App(elevenLabs: String = ELEVENLABS) {
             !settingUp -> Screen.Home
             screen < Screen.Microphone && !micAllowed -> Screen.Microphone
             screen < Screen.Button && !buttonOn -> Screen.Button
-            screen < Screen.Accounts -> Screen.Accounts
-            screen < Screen.Try && buttonOn && micAllowed && settings.elevenLabsKey.isNotEmpty() -> Screen.Try
+            screen < Screen.ConnectGemini -> Screen.ConnectGemini
+            screen < Screen.Try && buttonOn && micAllowed && settings.hasKey -> Screen.Try
             else -> {
                 settings.setUp = true
-                settings.told = true
                 settingUp = false
                 Screen.Home
             }
@@ -73,13 +66,12 @@ fun App(elevenLabs: String = ELEVENLABS) {
     fun back() {
         screen = when {
             screen == Screen.Blocked -> Screen.Button
-            screen == Screen.News -> { settings.told = true; Screen.Home }
             screen == Screen.Style || screen == Screen.Key -> Screen.Ways
             screen == Screen.KeyHelp -> Screen.Key
             screen == Screen.Try && !settingUp -> tryFrom
             !settingUp -> Screen.Home
-            screen == Screen.Try -> Screen.Accounts
-            screen == Screen.Accounts && !buttonOn -> Screen.Button
+            screen == Screen.Try -> Screen.ConnectGemini
+            screen == Screen.ConnectGemini && !buttonOn -> Screen.Button
             screen == Screen.Button && !micAllowed -> Screen.Microphone
             else -> Screen.Welcome
         }
@@ -92,21 +84,6 @@ fun App(elevenLabs: String = ELEVENLABS) {
         if (buttonOn && (settingUp || connected) && (screen == Screen.Button || screen == Screen.Blocked) || micAllowed && screen == Screen.Microphone) next()
         onPauseOrDispose {}
     }
-    // ElevenLabs is only asked while the numbers are on screen. Groq's come with each dictation, so changes are listened for.
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    if (screen == Screen.Home) LaunchedEffect(lifecycle) {
-        fun look() { now = maxOf(now + 1, System.currentTimeMillis()) }
-        val check = CreditCheck(settings, elevenLabs)
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            launch { settings.changes.collect { look() } }
-            while (true) {
-                look()
-                check.refresh(maxAge = 30_000)
-                delay(60_000)
-            }
-        }
-    }
     BackHandler(screen != Screen.Home && screen != Screen.Welcome) { back() }
 
     when (screen) {
@@ -114,30 +91,30 @@ fun App(elevenLabs: String = ELEVENLABS) {
         Screen.Microphone -> AllowMicrophone(micAllowed, ::next)
         Screen.Button -> AddButton(settingUp, ButtonLook.of(context, settings.buttonStyle, dark = false), { screen = Screen.Blocked }, ::next)
         Screen.Blocked -> Blocked(settingUp, ::back)
-        Screen.Accounts -> Accounts(settings, ::next)
+        Screen.ConnectGemini -> ConnectGemini(settings, ::next)
         Screen.Try -> TryIt(settingUp, connected) { if (settingUp) next() else back() }
         Screen.Home -> {
             val hitch = when {
                 !buttonOn -> Hitch.Button
                 !connected -> Hitch.Disconnected
                 !micAllowed -> Hitch.Microphone
-                settings.elevenLabsKey.isEmpty() -> Hitch.Key
+                !settings.hasKey -> Hitch.Key
                 else -> null
             }
             val said by history.said.collectAsState()
             val unsent by history.unsent.collectAsState()
             // Once nothing waits to be sent, there is nothing more to say about it.
-            val trouble = settings.trouble.takeUnless { it == Trouble.Offline && unsent.isEmpty() }
-            Home(settings, hitch, now, recentLine(said, unsent.size), trouble) { tryFrom = Screen.Home; screen = it }
+            var trouble by remember { mutableStateOf(settings.trouble) }
+            LaunchedEffect(settings) { settings.changes.collect { trouble = settings.trouble } }
+            val visibleTrouble = trouble.takeUnless { it == Trouble.Offline && unsent.isEmpty() }
+            Home(settings, hitch, recentLine(said, unsent.size), visibleTrouble) { tryFrom = Screen.Home; screen = it }
         }
         Screen.Recent -> RecentPage(history, { DictationService.sendNow() }, ::back)
-        Screen.Words -> WordsPage(settings, ::back)
         Screen.Style -> StylePage(settings, ::back)
-        Screen.Languages -> LanguagesPage(settings, ::back)
+        Screen.Gemini -> GeminiPage(settings, ::back)
         Screen.Ways -> WaysPage(settings, { screen = it }, ::back)
         Screen.Key -> KeyPage(settings, connected, { tryFrom = Screen.Key; screen = it }, ::back)
         Screen.KeyHelp -> KeyHelpPage(::back)
-        Screen.News -> NewsPage(::back)
     }
 }
 

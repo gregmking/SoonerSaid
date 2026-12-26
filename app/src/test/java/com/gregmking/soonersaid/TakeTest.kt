@@ -9,11 +9,9 @@ import android.content.Intent
 import android.os.Looper
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
-import java.io.IOException
 import java.time.Duration
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -55,9 +53,9 @@ class TakeTest {
                 }
             }
         }
-        val settings = Settings(service).apply { elevenLabsKey = "test-key-for-dictation"; told = true }
+        val settings = Settings(service).apply { geminiKey = "test-key-for-dictation" }
         ReflectionHelpers.setField(service, "settings", settings)
-        ReflectionHelpers.setField(service, "http", OkHttpClient.Builder().addInterceptor { throw IOException("offline") }.build())
+        ReflectionHelpers.setField(service, "endpoint", "http://127.0.0.1:1/")
         ReflectionHelpers.callInstanceMethod<Unit>(service, "createBar", ClassParameter.from(android.content.Context::class.java, service))
         input = service.onCreateInputMethod()
         ReflectionHelpers.setField(AccessibilityService::class.java, service, "mInputMethod", input)
@@ -71,8 +69,8 @@ class TakeTest {
     }
 
     /** The cursor goes to a field, with the keyboard open and the button on it. */
-    private fun type(kind: Int = InputType.TYPE_CLASS_TEXT, app: String = "com.example.chat") {
-        input.onStartInput(EditorInfo().apply { packageName = app; inputType = kind }, false)
+    private fun type(kind: Int = InputType.TYPE_CLASS_TEXT) {
+        input.onStartInput(EditorInfo().apply { packageName = "com.example.chat"; inputType = kind }, false)
         // It answers nothing, like an app that is slow to say what is around the cursor.
         val connection = Class.forName("com.android.internal.inputmethod.RemoteAccessibilityInputConnection")
         val unsafe = ReflectionHelpers.getStaticField<sun.misc.Unsafe>(sun.misc.Unsafe::class.java, "theUnsafe")
@@ -111,12 +109,12 @@ class TakeTest {
     /** What the pill tells someone who can't see it. */
     private val said get() = pill.view.getChildAt(pill.view.childCount - 2).contentDescription
 
-    /** "yes" comes back from the services. */
+    /** "yes" comes back from Gemini. */
     private fun deliver(current: Any) {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate).launch {
             kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn<Unit> { done ->
                 val deliver = DictationService::class.java.declaredMethods.single { it.name == "deliver" }.apply { isAccessible = true }
-                deliver.invoke(service, current, "yes", null, done)
+                deliver.invoke(service, current, "yes", done)
             }
         }
         until { state == "Idle" }
@@ -173,7 +171,7 @@ class TakeTest {
         val current = checkNotNull(take)
         deliver(current)
         assertEquals("yes", clipboard.primaryClip?.getItemAt(0)?.text)
-        assertEquals(service.getString(R.string.copied), said)
+        assertNull(said)
     }
 
     @Test fun `waits for a tap when copying by itself is off`() {
@@ -185,18 +183,12 @@ class TakeTest {
         assertEquals(service.getString(R.string.copy), said)
     }
 
-    @Test fun `is neither typed nor copied in a password field or an excluded app`() {
-        Settings(service).excludedApps = "com.example.bank"
-        for ((kind, app, words) in listOf(
-            Triple(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, "com.example.chat", R.string.not_in_passwords),
-            Triple(InputType.TYPE_CLASS_TEXT, "com.example.bank", R.string.not_in_app),
-        )) {
-            listen()
-            type(kind, app)
-            deliver(checkNotNull(take))
-            assertNull(clipboard.primaryClip)
-            assertEquals(service.getString(words), said)
-        }
+    @Test fun `is neither typed nor copied in a password field`() {
+        listen()
+        type(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        deliver(checkNotNull(take))
+        assertNull(clipboard.primaryClip)
+        assertEquals(service.getString(R.string.not_in_passwords), said)
     }
 
     @Test fun `is kept for later on a locked phone`() {
@@ -208,7 +200,7 @@ class TakeTest {
         assertEquals("yes", ReflectionHelpers.getField<String?>(service, "news"))
     }
 
-    @Test fun `without a field, nothing starts in a password field or an excluded app`() {
+    @Test fun `the shortcut works without a field but stops at a password field`() {
         ReflectionHelpers.callInstanceMethod<Unit>(service, "toggle")
         until { state == "Starting" }
         assertEquals("where nobody can tell, it does", "Starting", state)
@@ -322,7 +314,7 @@ class TakeTest {
     }
 
     @Test fun `nothing is copied unannounced`() {
-        Settings(service).told = false
+        Settings(service).autoCopy = false
         listen()
         type()
         deliver(checkNotNull(take))
@@ -349,13 +341,8 @@ class TakeTest {
         assertNull(take)
     }
 
-    @Test fun `nothing starts in a password field, an excluded app or on a locked phone`() {
+    @Test fun `nothing starts in a password field or on a locked phone`() {
         type(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        press()
-        assertEquals("Idle", state)
-
-        Settings(service).excludedApps = "com.example.bank"
-        type(app = "com.example.bank")
         press()
         assertEquals("Idle", state)
 
@@ -390,15 +377,16 @@ class TakeTest {
         val copy = ArrayList<android.view.View>()
         pill.view.findViewsWithText(copy, service.getString(R.string.copy), android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
         copy.single().performClick()
+        assertNull(said)
         assertEquals("yes", clipboard.primaryClip?.getItemAt(0)?.text)
         assertEquals("yes", History.of(service).said.value.first().text)
     }
 
     @Test fun `what the cursor is in`() {
-        fun spot(kind: Int, options: Int = 0, app: String? = "com.example.chat") =
-            Spot.of(EditorInfo().apply { packageName = app; inputType = kind; imeOptions = options }) { it == "com.example.bank" }
+        fun spot(kind: Int, options: Int = 0) =
+            Spot.of(EditorInfo().apply { inputType = kind; imeOptions = options })
         val text = InputType.TYPE_CLASS_TEXT
-        assertEquals(Spot.None, Spot.of(null) { false })
+        assertEquals(Spot.None, Spot.of(null))
         assertEquals(Spot.Field, spot(text))
         assertEquals(Spot.Private, spot(text, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING))
         assertEquals(Spot.Private, spot(InputType.TYPE_NULL))
@@ -408,7 +396,5 @@ class TakeTest {
         assertEquals(Spot.Password, spot(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD))
         assertEquals("a password stays one in a private tab", Spot.Password,
             spot(text or InputType.TYPE_TEXT_VARIATION_PASSWORD, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING))
-        assertEquals(Spot.Excluded, spot(text, app = "com.example.bank"))
-        assertEquals(Spot.Excluded, spot(text, app = null))
     }
 }

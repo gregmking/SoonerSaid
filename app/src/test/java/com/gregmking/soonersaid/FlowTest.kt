@@ -23,18 +23,9 @@ class FlowTest {
     private val settings = Settings(RuntimeEnvironment.getApplication())
 
     @Before fun samples() {
-        settings.elevenLabsKey = "sample"
-        settings.told = true
+        settings.geminiKey = "sample"
+        settings.setUp = true
         KeyEar.heard.value = null
-    }
-
-    @Test fun whatChangedIsToldOnce() {
-        settings.told = false
-        assertEquals(false, settings.autoCopy)
-        compose.setContent { SoonerSaidTheme { App("http://localhost:1") } }
-        compose.onNodeWithText("Got it").performScrollTo().performClick()
-        compose.onNodeWithText("Turn it on").assertIsDisplayed()
-        assertTrue(settings.told && settings.autoCopy)
     }
 
     @Test fun aButtonIsLearnedByPressingIt() {
@@ -62,7 +53,7 @@ class FlowTest {
     }
 
     @Test fun withoutAButtonThereIsAnotherWay() {
-        compose.setContent { SoonerSaidTheme { App("http://localhost:1") } }
+        compose.setContent { SoonerSaidTheme { App() } }
         compose.onNodeWithText("Ways to start").performScrollTo().performClick()
         compose.onNodeWithText("Action button").performClick()
         compose.onNodeWithText("Sooner Said has to be on to hear a button.").assertIsDisplayed()
@@ -70,14 +61,14 @@ class FlowTest {
 
     @Test fun setupLeadsThroughWhatIsMissing() {
         settings.setUp = false
-        settings.elevenLabsKey = ""
-        compose.setContent { SoonerSaidTheme { App("http://localhost:1") } }
+        settings.geminiKey = ""
+        compose.setContent { SoonerSaidTheme { App() } }
         compose.onNodeWithText("Set up").performClick()
         compose.onNodeWithText("Allow the microphone").assertIsDisplayed()
     }
 
-    @Test fun phonesAlreadyInUseSkipSetup() {
-        compose.setContent { SoonerSaidTheme { App("http://localhost:1") } }
+    @Test fun configuredPhoneOpensHome() {
+        compose.setContent { SoonerSaidTheme { App() } }
         compose.onNodeWithText("Turn it on").performClick()
         compose.onNodeWithText("Android blocked it").performClick()
         compose.onNodeWithText("If Android blocked it").assertIsDisplayed()
@@ -91,13 +82,5 @@ class FlowTest {
         compose.onNodeWithText("Quiet").performScrollTo().performClick()
         assertEquals(ButtonStyle.Quiet, settings.buttonStyle)
         compose.onNodeWithText("Automatic").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test fun minutesAddUp() {
-        val before = settings.secondsThisMonth
-        settings.addSamples((5) * SAMPLE_RATE)
-        settings.addSamples((7) * SAMPLE_RATE)
-        assertEquals(before + 12, settings.secondsThisMonth)
-        assertTrue(settings.setUp)
     }
 }

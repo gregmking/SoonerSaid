@@ -49,7 +49,7 @@ class HistoryTest {
         val history = History(folder, vault)
         history.add(Said(1, "Text"))
         history.clear()
-        assertFalse(File(folder, "recent.json").exists())
+        assertFalse(File(folder, "recent.enc").exists())
         val file = history.save(sound, 1_000)!!
         val half = File(file.path + ".part").apply { writeText("half") }
         assertEquals(listOf(file), History(folder, vault).unsent.value)
@@ -73,15 +73,8 @@ class HistoryTest {
         assertFalse(old.exists())
     }
 
-    @Test fun `a recording from an earlier version is taken along`() {
-        File(folder, "unsent.pcm").writeBytes(sound.slice(0))
-        assertEquals(1, History(folder, vault).unsent.value.size)
-        assertFalse(File(folder, "unsent.pcm").exists())
-        assertEquals(1, History(folder, vault).unsent.value.size)
-    }
-
     @Test fun `a damaged list is no reason to stop`() {
-        File(folder, "recent.json").writeText("[{")
+        File(folder, "recent.enc").writeText("[{")
         assertTrue(History(folder, vault).said.value.isEmpty())
     }
 
@@ -93,7 +86,7 @@ class HistoryTest {
         file.writeBytes(bytes)
         org.junit.Assert.assertThrows(java.io.IOException::class.java) { history.load(file) }
         history.drop(file)
-        assertFalse(history.complete(file, "Recovered", "Original"))
+        assertFalse(history.complete(file, "Recovered"))
         assertTrue(history.said.value.isEmpty())
     }
 }

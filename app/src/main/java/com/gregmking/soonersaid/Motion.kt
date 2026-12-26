@@ -42,7 +42,7 @@ class Spring(private val near: Float = 0.5f) {
 }
 
 /** What leaves is gone soon. What comes waits for that, so the two are hardly seen together. */
-class Fade {
+class Fade(private val exitSeconds: Float = 0.06f) {
     var value = 0f
         private set
     private var wait = 0f
@@ -64,7 +64,7 @@ class Fade {
             wait = max(0f, -rest)
             if (rest > 0) value = min(1f, value + rest / 0.14f)
         } else {
-            value = max(0f, value - seconds / 0.06f)
+            value = max(0f, value - seconds / exitSeconds)
         }
     }
 }
