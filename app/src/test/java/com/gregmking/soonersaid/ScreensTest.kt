@@ -92,6 +92,16 @@ class ScreensTest {
     }
     @Test fun words() = draw("words") { WordsPage(settings) {} }
     @Test fun languages() = draw("languages") { LanguagesPage(settings) {} }
+    @Test fun ways() { settings.told = true; draw("ways") { WaysPage(settings, {}) {} } }
+    @Test @Config(qualifiers = "+night") fun waysDark() { settings.told = true; draw("ways-dark") { WaysPage(settings, {}) {} } }
+    @Test fun keyFind() { KeyEar.heard.value = null; draw("key-find") { KeyPage(settings, true, {}) {} } }
+    @Test fun keySet() { settings.actionKey = KeyIdentity(250, 0, "gpio-keys"); draw("key-set") { KeyPage(settings, true, {}) {} } }
+    @Test fun keyHelp() = draw("key-help") { KeyHelpPage({}, "Nothing") }
+    @Test fun keyHelpElsewhere() {
+        draw("key-help-other") { KeyHelpPage({}, "Google") }
+        compose.onNodeWithText("Essential", substring = true).assertDoesNotExist()
+    }
+    @Test fun news() = draw("news") { NewsPage {} }
     @Test fun style() = draw("style") { StylePage(settings) {} }
     @Test @Config(qualifiers = "+night") fun styleDark() = draw("style-dark") { StylePage(settings.apply { buttonStyle = ButtonStyle.Quiet }) {} }
     @Test fun welcome() = draw("setup1") { Welcome {} }

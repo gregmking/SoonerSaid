@@ -2,20 +2,13 @@ package com.gregmking.soonersaid
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Rect
-import android.graphics.RectF
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
-import android.widget.ImageButton
-import android.widget.ImageView
-import android.widget.TextView
+import com.gregmking.soonersaid.KeyboardBar.Mode
 import java.io.File
 import java.time.Duration
-import kotlin.math.abs
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,7 +18,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSystemClock
 
-/** Draws the bar in every state and style, into build/screens/bar.png, and presses its buttons. */
+/** Draws the keyboard's button in every state and style, into build/screens/bar.png, and presses it. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37], qualifiers = "w390dp-h844dp-420dpi")
@@ -34,65 +27,32 @@ class KeyboardBarTest {
     private val settings = Settings(service)
     private val bar = KeyboardBar(service, settings)
     private val density = service.resources.displayMetrics.density
+    private fun Int.px() = (this * density).toInt()
 
-    private val states = listOf<KeyboardBar.() -> Unit>(
-        { idle() },
-        { starting() },
-        { talk() },
-        { talk(); working(); pass(200) },
-        { talk(); working(); pass(800) },
-        { failed() },
-        { offer(KeyboardBar.Choice.Undo) {} },
-        { offer(KeyboardBar.Choice.Copy) {} },
-    )
-
-    private val scrap = Canvas(Bitmap.createBitmap((390 * density).toInt(), (48 * density).toInt(), Bitmap.Config.ARGB_8888))
-
-    /** On a keyboard this wide, in dp. */
-    private fun layOut(width: Int = 390) {
-        bar.arrange(Rect(0, 0, (width * density).toInt(), (300 * density).toInt()))
-        measure(width)
-    }
-
-    private fun measure(width: Int = 390) {
-        fun exactly(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).toInt(), View.MeasureSpec.EXACTLY)
-        bar.strip.measure(exactly(width), exactly(48))
+    private fun layOut(width: Int = 390, row: Int = 48) {
+        bar.arrange(width.px(), row.px())
+        fun exactly(dp: Int) = View.MeasureSpec.makeMeasureSpec(dp.px(), View.MeasureSpec.EXACTLY)
+        bar.strip.measure(exactly(width), exactly(row))
         bar.strip.layout(0, 0, bar.strip.measuredWidth, bar.strip.measuredHeight)
     }
 
-    /** Time goes by, and the bar is drawn as it does. */
-    private fun pass(milliseconds: Long) = repeat((milliseconds / 20).toInt()) {
-        ShadowSystemClock.advanceBy(Duration.ofMillis(20))
-        layOut()
-        bar.strip.draw(scrap)
-    }
-
-    /** Four seconds, with a pause for thought in the middle. */
-    private fun talk() {
-        bar.starting()
-        bar.listening()
-        repeat(40) {
-            bar.level(if (it < 3 || it in 22..29) 0.001f else 0.05f + 0.04f * (it % 3))
-            pass(100)
-        }
-    }
+    private val place get() = listOf(bar.button.translationX.toInt(), bar.button.top, bar.button.width, bar.button.height)
 
     @Test fun drawn() {
         val looks = ButtonStyle.entries.flatMap { listOf(it to false, it to true) }
-        val sheet = Bitmap.createBitmap((states.size * 406 * density).toInt(), (looks.size * 60 * density).toInt(), Bitmap.Config.ARGB_8888)
+        val sheet = Bitmap.createBitmap((Mode.entries.size * 160).px(), (looks.size * 60).px(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(sheet)
         looks.forEachIndexed { row, (style, dark) ->
             settings.buttonStyle = style
             settings.darkButton = dark
-            states.forEachIndexed { column, state ->
-                bar.state()
-                layOut()
-                ShadowSystemClock.advanceBy(Duration.ofMillis(200)) // One icon may be fading into another.
+            Mode.entries.forEachIndexed { column, mode ->
+                bar.mode = mode
+                layOut(160)
                 canvas.save()
-                canvas.translate(column * 406 * density, row * 60 * density)
-                canvas.clipRect(0f, 0f, 406 * density, 60 * density)
+                canvas.translate((column * 160).px().toFloat(), (row * 60).px().toFloat())
+                canvas.clipRect(0, 0, 160.px(), 60.px())
                 canvas.drawColor((if (dark) 0xFF1D1E22 else 0xFFE9EBF0).toInt())
-                canvas.translate(8 * density, 6 * density)
+                canvas.translate(0f, 6 * density)
                 bar.strip.draw(canvas)
                 canvas.restore()
             }
@@ -100,287 +60,56 @@ class KeyboardBarTest {
         File("build/screens").apply { mkdirs() }.resolve("bar.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
-    private fun assertNear(message: String, expected: Float, actual: Float) = assertTrue("$message: $actual instead of $expected", abs(expected - actual) <= 2.5f)
-    private val left get() = bar.whole.left / density
-    private val width get() = bar.whole.width() / density
-
-    @Test fun `has one size while dictating, and one for the rest`() {
-        for ((i, state) in states.withIndex()) {
-            bar.state()
-            layOut()
-            assertNear("State $i", if (i == 0) 56f else if (i < 5) 200f else 108f, width)
-        }
-    }
-
-    @Test fun `has no words on it`() {
-        for (state in states) {
-            bar.state()
-            for (i in 0 until bar.strip.childCount) assertFalse(bar.strip.getChildAt(i) is TextView)
-        }
-    }
-
-    @Test fun `grows out of the button, where there is room`() {
-        for (keyboard in listOf(240, 320, 390, 844)) for (state in states) {
-            bar.idle()
-            layOut(keyboard)
-            val button = left
-            bar.state()
-            layOut(keyboard)
-            val where = "Keyboard $keyboard, button at $button, bar at $left, $width wide"
-            assertTrue(where, left > -0.5f && left + width < keyboard + 0.5f)
-            assertNear(where, 64f, button)
-            if (button + width < keyboard - 18) assertNear(where, button, left)
-        }
-    }
-
-    @Test @Config(qualifiers = "w320dp-h568dp", fontScale = 2f) fun `fits a small phone with large text`() {
-        for (state in states) {
-            bar.state()
-            layOut(320)
-            assertTrue("$left, $width", left >= 0 && left + width <= 320)
-            for (i in 0 until bar.strip.childCount) bar.strip.getChildAt(i).takeIf { it.visibility == View.VISIBLE }?.let {
-                val right = (it.translationX + it.width) / density
-                assertTrue("$i ends at $right, the bar at ${left + width}", right <= left + width + 1 && it.translationX / density >= left - 1)
+    @Test fun `keeps its size and place whatever happens`() {
+        for (width in listOf(240, 320, 390, 844)) {
+            bar.mode = Mode.Ready
+            layOut(width)
+            val before = place
+            assertEquals(listOf(56.px(), 44.px()), before.drop(2))
+            assertTrue(before[0] >= 0 && before[0] + before[2] <= width.px())
+            for (mode in Mode.entries) {
+                bar.mode = mode
+                layOut(width)
+                assertEquals("$mode at $width", before, place)
             }
         }
     }
 
-    /** Everything that can be seen: what it is, where, and how clearly. */
-    private fun seen() = (0 until bar.strip.childCount).map(bar.strip::getChildAt).filter { it.visibility == View.VISIBLE }.map {
-        "${it.contentDescription ?: "quote"} at ${it.translationX.toInt()}, ${it.layoutParams.width} wide, alpha ${it.alpha}, pressed ${it.isClickable}"
-    }.toSet() + "bar ${bar.strip.bar}, ${bar.strip.color}"
-
-    private fun move(milliseconds: Int) = repeat(milliseconds / 10) {
-        ShadowSystemClock.advanceBy(Duration.ofMillis(10))
-        bar.step(10)
+    @Test fun `stays clear of the keys in a low row`() {
+        layOut(row = 36)
+        assertEquals(32.px(), bar.button.height)
     }
 
-    private val moments = states.filterIndexed { i, _ -> i !in listOf(2, 3, 4) } + listOf<KeyboardBar.() -> Unit>({ working() })
-
-    @Test fun `moves from anything to anything, also when interrupted`() {
+    @Test @Config(qualifiers = "ar-ldrtl-w390dp-h844dp-420dpi") fun `is at the other end where people read from right to left`() {
         layOut()
-        val goals = moments.map { it(bar); layOut(); seen() }
-        for (from in moments) for ((to, goal) in moments zip goals) {
-            bar.from()
-            layOut()
-            val before = RectF(bar.strip.bar)
-            bar.to()
-            assertEquals("The bar jumped", before, bar.strip.bar)
-            move(1000)
-            assertEquals(goal, seen())
-
-            bar.from()
-            move(70)
-            bar.to()
-            move(1000)
-            assertEquals(goal, seen())
-        }
+        assertEquals((390 - 64 - 56).px().toFloat(), bar.button.translationX, 2f)
     }
 
-    @Test fun `never leaves the two ends it moves between`() {
-        for (from in moments) for (to in moments) {
-            bar.from()
-            layOut()
-            val start = bar.strip.bar.width()
-            bar.to()
-            val range = minOf(start, bar.whole.width()) - 0.5f..maxOf(start, bar.whole.width()) + 0.5f
-            repeat(50) {
-                bar.step(16)
-                assertTrue("${bar.strip.bar.width()} in $range", bar.strip.bar.width() in range)
-            }
-            assertEquals(bar.whole, bar.strip.bar)
-        }
+    @Test fun `says what a tap does`() {
+        val said = Mode.entries.associateWith { bar.mode = it; bar.button.contentDescription to bar.button.isEnabled }
+        assertEquals(service.getString(R.string.dictate) to true, said[Mode.Ready])
+        assertEquals(service.getString(R.string.starting) to false, said[Mode.Starting])
+        assertEquals(service.getString(R.string.stop) to true, said[Mode.Listening])
+        assertEquals(service.getString(R.string.finishing) to false, said[Mode.Working])
+        assertEquals(service.getString(R.string.retry) to true, said[Mode.Failed])
     }
 
-    /** Within a frame, nothing goes further than a spring would take it, or appears all at once. */
-    @Test fun `nothing jumps on the way from anything to anything`() {
-        class Seen(val x: Float, val alpha: Float)
-        fun look(): Map<View, Seen> {
-            val views = (0 until bar.strip.childCount).map(bar.strip::getChildAt)
-            val all = views.filter { it.visibility == View.VISIBLE }.associateWith { Seen(it.translationX, it.alpha) }
-            // At rest, the button has a quote mark of its own, in the middle.
-            val button = views.first()
-            val quote = views.first { it.contentDescription == null }
-            val own = Seen(button.translationX + (button.layoutParams.width - (quote as ImageView).drawable.intrinsicWidth) / 2, 1f)
-            return if (quote in all || button !in all || (button as ImageView).imageAlpha == 0) all else all + (quote to own)
-        }
-        for ((i, from) in moments.withIndex()) for ((j, to) in moments.withIndex()) {
-            bar.from()
-            layOut()
-            val first = look()
-            val bounds = RectF(bar.strip.bar)
-            bar.to()
-            var before = first
-            var edges = RectF(bounds)
-            val frames = ArrayList<Pair<Map<View, Seen>, RectF>>()
-            repeat(125) {
-                bar.step(8)
-                frames += look() to RectF(bar.strip.bar)
-            }
-            val last = frames.last()
-            for ((n, frame) in frames.withIndex()) {
-                val where = "From $i to $j, frame $n"
-                val (now, whole) = frame
-                assertTrue(where, abs(whole.left - edges.left) <= 0.12f * abs(last.second.left - bounds.left) + 1)
-                assertTrue(where, abs(whole.right - edges.right) <= 0.12f * abs(last.second.right - bounds.right) + 1)
-                for ((view, shown) in now) {
-                    val name = "$where, ${view.contentDescription ?: "quote"}"
-                    val was = before[view]
-                    if (was == null) {
-                        assertTrue("$name appears", shown.alpha < 0.15f)
-                        continue
-                    }
-                    assertTrue("$name: alpha ${was.alpha} to ${shown.alpha}", abs(shown.alpha - was.alpha) < 0.15f)
-                    val all = abs((last.first[view] ?: continue).x - (first[view] ?: continue).x)
-                    assertTrue("$name: ${was.x} to ${shown.x}", abs(shown.x - was.x) <= 0.12f * all + 1)
-                }
-                for ((view, was) in before - now.keys) assertTrue("$where, ${view.contentDescription ?: "quote"} vanishes at ${was.alpha}", was.alpha < 0.15f)
-                before = now
-                edges = whole
-            }
-        }
-    }
-
-    @Test fun `one offer fades into another`() {
+    @Test fun `a slow double tap doesn't finish what it started`() {
+        var taps = 0
+        bar.onMain = { taps++ }
         layOut()
-        bar.offer(KeyboardBar.Choice.Undo) {}
-        move(1000)
-        fun icon(description: Int) = ArrayList<View>().also { bar.strip.findViewsWithText(it, service.getString(description), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.single() as ImageButton
-        assertFalse(icon(R.string.undo).drawable is Swap)
-        bar.offer(KeyboardBar.Choice.Copy) {}
-        assertTrue(icon(R.string.copy).drawable is Swap)
-        bar.idle()
-        move(1000)
-        bar.offer(KeyboardBar.Choice.Undo) {}
-        assertFalse(icon(R.string.undo).drawable is Swap)
-    }
-
-    @Test fun `a slow double tap is one too, and nothing stays pressed`() {
-        var cancelled = 0
-        bar.onCancel = { cancelled++ }
-        layOut()
-        bar.starting()
-        layOut()
-        val cross = ArrayList<View>().also { bar.strip.findViewsWithText(it, service.getString(R.string.cancel), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.single()
-        fun touch(action: Int, down: Long) = cross.dispatchTouchEvent(MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 40f, 40f, 0))
-        val soon = SystemClock.uptimeMillis() + 300
-        ShadowSystemClock.advanceBy(Duration.ofMillis(300))
-        touch(MotionEvent.ACTION_DOWN, soon)
+        bar.button.performClick()
+        assertEquals(1, taps)
+        bar.mode = Mode.Starting
         ShadowSystemClock.advanceBy(Duration.ofMillis(200))
-        touch(MotionEvent.ACTION_UP, soon)
-        // Without a window, the click has to be made by hand.
-        cross.performClick()
-        assertEquals(0, cancelled)
-        cross.performClick()
-        assertEquals(1, cancelled)
-
-        cross.isPressed = true
-        bar.idle()
-        assertFalse(cross.isPressed)
-    }
-
-    @Test fun `what leaves can't be pressed`() {
-        layOut()
-        var undone = 0
-        bar.offer(KeyboardBar.Choice.Undo) { undone++ }
-        move(1000)
-        val undo = ArrayList<View>().also { bar.strip.findViewsWithText(it, service.getString(R.string.undo), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.single()
-        assertTrue(undo.isClickable)
-        bar.idle()
-        move(30)
-        assertEquals(View.VISIBLE to false, undo.visibility to undo.isClickable)
-        move(1000)
-        assertEquals(View.GONE, undo.visibility)
-    }
-
-    private val inWindow get() = bar.strip.parent != null
-
-    @Test fun `a see-through button never shows behind a bar that moves`() {
-        settings.buttonStyle = ButtonStyle.Quiet
-        bar.idle()
-        layOut()
-        fun opaque() = Color.alpha(bar.strip.color) == 255
-        bar.starting()
-        repeat(100) {
-            assertTrue(opaque())
-            bar.step(8)
-        }
-        bar.idle()
-        while (bar.strip.bar.width() > 72 * density) {
-            assertTrue(opaque())
-            bar.step(8)
-        }
-        move(1000)
-        assertEquals(Color.TRANSPARENT, bar.strip.color)
-    }
-
-    /** Draws every change, a frame below the other, into build/screens/motion-*.png: a picture for each place to start from. */
-    @Test fun film() {
-        val frames = listOf(0, 30, 60, 90, 120, 160, 200, 300)
-        val (wide, high) = (226 * density).toInt() to (56 * density).toInt()
-        for (from in moments.indices) {
-            val sheet = Bitmap.createBitmap((moments.size - 1) * wide, frames.size * high, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(sheet)
-            canvas.drawColor(0xFFE9EBF0.toInt())
-            (moments.indices - from).forEachIndexed { column, to ->
-                bar.idle()
-                layOut()
-                moments[from](bar)
-                layOut()
-                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
-                moments[to](bar)
-                var time = 0
-                frames.forEachIndexed { row, at ->
-                    move(at - time)
-                    time = at
-                    measure()
-                    canvas.save()
-                    canvas.translate(column * wide.toFloat(), row * high + 4 * density)
-                    canvas.clipRect(0, 0, wide, high)
-                    bar.strip.draw(canvas)
-                    canvas.restore()
-                }
-            }
-            File("build/screens").apply { mkdirs() }.resolve("motion-$from.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 90, it) }
-        }
-    }
-
-    private fun press(description: Int) {
-        val found = ArrayList<View>()
-        bar.strip.findViewsWithText(found, service.getString(description), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
-        found.single { it.visibility == View.VISIBLE && it.isEnabled }.performClick()
-    }
-
-    @Test fun `offers what can still be done, beside the button`() {
-        var main = 0
-        var undone = 0
-        bar.onMain = { main++ }
-        bar.offer(KeyboardBar.Choice.Undo) { undone++ }
-        val undo = ArrayList<View>().also { bar.strip.findViewsWithText(it, service.getString(R.string.undo), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.single()
-        undo.performClick()
-        press(R.string.dictate)
-        assertEquals(1 to 1, undone to main)
-        bar.idle()
-        assertEquals(View.GONE, undo.visibility)
-    }
-
-    @Test fun pressed() {
-        var main = 0
-        var cancel = 0
-        bar.onMain = { main++ }
-        bar.onCancel = { cancel++ }
-        bar.idle(); press(R.string.dictate)
-        bar.starting()
-        val controls = ArrayList<View>()
-        bar.strip.findViewsWithText(controls, service.getString(R.string.starting), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
-        assertFalse(controls.single().isEnabled)
-        bar.listening()
-        // A double tap on the button hits one of these.
-        press(R.string.stop); press(R.string.cancel)
-        assertEquals(1 to 0, main to cancel)
-        ShadowSystemClock.advanceBy(Duration.ofMillis(400))
-        press(R.string.stop); press(R.string.cancel)
-        bar.failed(); press(R.string.retry)
-        assertEquals(3 to 1, main to cancel)
+        bar.mode = Mode.Listening
+        ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        val down = SystemClock.uptimeMillis()
+        bar.button.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, 40f, 40f, 0))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+        bar.button.performClick() // Without a window, the click has to be made by hand.
+        assertEquals(1, taps)
+        bar.button.performClick()
+        assertEquals(2, taps)
     }
 }

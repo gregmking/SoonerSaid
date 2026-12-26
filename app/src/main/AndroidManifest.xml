@@ -24,6 +24,58 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".DictateActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/dictate"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- For phones whose button can only open an app. Off until it is asked for. -->
+        <activity-alias
+            android:name=".Dictate"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher"
+            android:label="@string/dictate"
+            android:targetActivity=".DictateActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <receiver
+            android:name=".DictateWidget"
+            android:exported="false"
+            android:label="@string/dictate">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget" />
+        </receiver>
+
+        <service
+            android:name=".DictateTile"
+            android:exported="true"
+            android:icon="@drawable/ic_quote_open"
+            android:label="@string/dictate"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
         <service
             android:name=".DictationService"
             android:exported="false"

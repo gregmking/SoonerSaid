@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <FrameLayout android:id="@+id/button" android:layout_width="64dp" android:layout_height="64dp" android:layout_gravity="center"
+        android:background="@drawable/widget_ready">
+        <ImageView android:id="@+id/open" android:layout_width="38dp" android:layout_height="28dp" android:layout_gravity="center"
+            android:src="@drawable/ic_quote_open" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/close" android:layout_width="38dp" android:layout_height="28dp" android:layout_gravity="center"
+            android:src="@drawable/ic_quote_close" android:tint="@color/blue" android:visibility="gone" android:importantForAccessibility="no" />
+    </FrameLayout>
+</FrameLayout>

@@ -55,7 +55,12 @@ private fun Links(vararg links: Pair<String, () -> Unit>) = FlowRow(horizontalAr
     for ((name, action) in links) QuietLink(name, onClick = action)
 }
 
-fun Context.copy(text: String) =
+/** False when Android won't take it, as with a text that is too long. */
+fun Context.copy(text: String) = try {
     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Dictation", text).apply {
         description.extras = android.os.PersistableBundle().apply { putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true) }
     })
+    true
+} catch (_: RuntimeException) {
+    false
+}

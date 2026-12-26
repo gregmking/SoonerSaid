@@ -7,7 +7,7 @@ import androidx.core.graphics.ColorUtils
 
 enum class ButtonStyle { Signature, Matching, Quiet }
 
-/** The colors of the button, and of the bar it widens into. */
+/** The colors of the button, and of the pill: [bar] is the pill itself, [end] its round button and the keyboard's while it records. */
 data class ButtonLook(
     val button: Int, val onButton: Int, val bar: Int, val onBar: Int, val mark: Int, val end: Int, val onEnd: Int,
 ) {

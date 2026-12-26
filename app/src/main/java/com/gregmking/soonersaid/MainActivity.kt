@@ -31,12 +31,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        DictateActivity.offerShortcut(this)
         window.isNavigationBarContrastEnforced = false
         setContent { SoonerSaidTheme { App() } }
     }
 }
 
-enum class Screen { Welcome, Microphone, Button, Blocked, Accounts, Try, Home, Recent, Words, Style, Languages }
+enum class Screen { Welcome, Microphone, Button, Blocked, Accounts, Try, Home, Recent, Words, Style, Languages, Ways, Key, KeyHelp, News }
 
 @Composable
 fun App(elevenLabs: String = ELEVENLABS) {
@@ -44,7 +45,9 @@ fun App(elevenLabs: String = ELEVENLABS) {
     val settings = remember { Settings(context) }
     val history = remember { History.of(context) }
     var settingUp by rememberSaveable { mutableStateOf(!settings.setUp) }
-    var screen by rememberSaveable { mutableStateOf(if (settingUp) Screen.Welcome else Screen.Home) }
+    var screen by rememberSaveable { mutableStateOf(if (settingUp) Screen.Welcome else if (!settings.told) Screen.News else Screen.Home) }
+    /** Where trying it out was asked for. */
+    var tryFrom by rememberSaveable { mutableStateOf(Screen.Home) }
     var micAllowed by remember { mutableStateOf(context.micAllowed()) }
     val connected by DictationService.connected.collectAsState()
     var buttonOn by remember { mutableStateOf(context.buttonOn()) }
@@ -60,6 +63,7 @@ fun App(elevenLabs: String = ELEVENLABS) {
             screen < Screen.Try && buttonOn && micAllowed && settings.elevenLabsKey.isNotEmpty() -> Screen.Try
             else -> {
                 settings.setUp = true
+                settings.told = true
                 settingUp = false
                 Screen.Home
             }
@@ -69,6 +73,10 @@ fun App(elevenLabs: String = ELEVENLABS) {
     fun back() {
         screen = when {
             screen == Screen.Blocked -> Screen.Button
+            screen == Screen.News -> { settings.told = true; Screen.Home }
+            screen == Screen.Style || screen == Screen.Key -> Screen.Ways
+            screen == Screen.KeyHelp -> Screen.Key
+            screen == Screen.Try && !settingUp -> tryFrom
             !settingUp -> Screen.Home
             screen == Screen.Try -> Screen.Accounts
             screen == Screen.Accounts && !buttonOn -> Screen.Button
@@ -107,7 +115,7 @@ fun App(elevenLabs: String = ELEVENLABS) {
         Screen.Button -> AddButton(settingUp, ButtonLook.of(context, settings.buttonStyle, dark = false), { screen = Screen.Blocked }, ::next)
         Screen.Blocked -> Blocked(settingUp, ::back)
         Screen.Accounts -> Accounts(settings, ::next)
-        Screen.Try -> TryIt(settingUp, connected, ::next)
+        Screen.Try -> TryIt(settingUp, connected) { if (settingUp) next() else back() }
         Screen.Home -> {
             val hitch = when {
                 !buttonOn -> Hitch.Button
@@ -120,12 +128,16 @@ fun App(elevenLabs: String = ELEVENLABS) {
             val unsent by history.unsent.collectAsState()
             // Once nothing waits to be sent, there is nothing more to say about it.
             val trouble = settings.trouble.takeUnless { it == Trouble.Offline && unsent.isEmpty() }
-            Home(settings, hitch, now, recentLine(said, unsent.size), trouble) { screen = it }
+            Home(settings, hitch, now, recentLine(said, unsent.size), trouble) { tryFrom = Screen.Home; screen = it }
         }
         Screen.Recent -> RecentPage(history, { DictationService.sendNow() }, ::back)
         Screen.Words -> WordsPage(settings, ::back)
         Screen.Style -> StylePage(settings, ::back)
         Screen.Languages -> LanguagesPage(settings, ::back)
+        Screen.Ways -> WaysPage(settings, { screen = it }, ::back)
+        Screen.Key -> KeyPage(settings, connected, { tryFrom = Screen.Key; screen = it }, ::back)
+        Screen.KeyHelp -> KeyHelpPage(::back)
+        Screen.News -> NewsPage(::back)
     }
 }
 

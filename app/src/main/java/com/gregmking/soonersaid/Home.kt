@@ -3,6 +3,7 @@ package com.gregmking.soonersaid
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -94,7 +96,7 @@ fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis
                 else -> words.take(2).joinToString() + ", ${words.size - 2} more"
             },
         ) { go(Screen.Words) }
-        LinkRow(stringResource(R.string.button_title), settings.buttonStyle.title) { go(Screen.Style) }
+        LinkRow(stringResource(R.string.ways_title), listOfNotNull(stringResource(R.string.button_title), settings.actionKey?.name()).joinToString()) { go(Screen.Ways) }
         val language = Languages.names(settings.languages)
         LinkRow(stringResource(R.string.accounts), listOfNotNull(language, "ElevenLabs".takeIf { settings.elevenLabsKey.isNotEmpty() }, "Groq".takeIf { groq }).joinToString()) {
             go(Screen.Languages)
@@ -137,16 +139,27 @@ fun WordsPage(settings: Settings, back: () -> Unit) = SettingsPage(stringResourc
 @Composable
 fun LanguagesPage(settings: Settings, back: () -> Unit) = SettingsPage(stringResource(R.string.accounts), back) {
     LanguagePicker(settings.language) { settings.language = it }
-    var context by remember { mutableStateOf(settings.shareContext) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.share_context), Modifier.weight(1f))
-        androidx.compose.material3.Switch(context, { context = it; settings.shareContext = it })
-    }
+    Choice(stringResource(R.string.share_context), null, settings.shareContext) { settings.shareContext = it }
     Entry(settings.excludedApps, stringResource(R.string.excluded_apps), stringResource(R.string.excluded_hint), lines = 2) {
         settings.excludedApps = it
     }
     Text(stringResource(R.string.key_privacy))
     Keys(settings)
+}
+
+@Composable
+internal fun Choice(name: String, about: String?, initial: Boolean, onChange: (Boolean) -> Unit) {
+    var on by remember { mutableStateOf(initial) }
+    Row(
+        Modifier.toggleable(on, role = Role.Switch) { on = it; onChange(it) },
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(name)
+            if (about != null) Text(about, color = palette.soft, style = MaterialTheme.typography.bodyMedium)
+        }
+        androidx.compose.material3.Switch(on, null)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -174,7 +187,7 @@ private fun LanguagePicker(initial: String?, onChange: (String?) -> Unit) {
     }
 }
 
-private val ButtonStyle.title get() = when (this) {
+internal val ButtonStyle.title get() = when (this) {
     ButtonStyle.Signature -> "Signature"
     ButtonStyle.Matching -> "System colors"
     ButtonStyle.Quiet -> "Quiet"
@@ -213,9 +226,11 @@ fun StylePage(settings: Settings, back: () -> Unit) = SettingsPage(stringResourc
                     }
                     RadioButton(each == style, null)
                 }
-                KeyboardEnd(dark, Modifier.clearAndSetSemantics {}) {
-                    ButtonPicture(look, dark, position)
-                    BarPicture(look, position)
+                Column(Modifier.clearAndSetSemantics {}) {
+                    Box(Modifier.fillMaxWidth().background(if (dark) Color(0xFF121317) else Color.White).padding(horizontal = 10.dp, vertical = 14.dp)) {
+                        PillPicture(look)
+                    }
+                    KeyboardEnd(dark) { ButtonPicture(look, dark, position) }
                 }
             }
         }

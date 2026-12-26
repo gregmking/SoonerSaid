@@ -40,8 +40,12 @@ up to their terms and your account settings with them.
 ## The accessibility service
 
 Android calls Sooner Said's keyboard button an accessibility service. The app uses it to see when a keyboard is open, show
-the button on it, read the text next to the cursor so that what you say fits in, and type what you said.
-The button is hidden in fields marked as passwords. An app may label a field incorrectly. Exclude apps by package name under Language and accounts. Turning off nearby text sharing keeps surrounding text and field metadata out of provider requests. The app may still compare nearby and selected text locally to avoid inserting into the wrong field. Clipboard writes require an explicit tap.
+the button on it, read the text next to the cursor so that what you say fits in, and type or copy what you said.
+When the cursor is in no field, it looks at which app is in front and whether a password field has the cursor, so that nothing is recorded or copied there.
+The button is hidden in fields marked as passwords. An app may label a field incorrectly. Exclude apps by package name under Language and accounts. Turning off nearby text sharing keeps surrounding text and field metadata out of provider requests. The app may still compare nearby and selected text locally to avoid inserting into the wrong field. When there is no field for the text, it is copied to the clipboard, which replaces what was there. It is marked as sensitive. What you say in a private field is only copied when you tap Copy. You can turn copying by itself off under Ways to start.
+
+If you choose a button on your phone to start dictation, Android passes the presses of the phone's physical keys by the app until
+you remove it. The app only compares each one with the button you chose. It acts on that one, and doesn't keep, log or send any of them. While the page that asks for a button is open, it listens for the button you press. Without a chosen button, Android passes no keys on.
 
 ## Changes and questions
 

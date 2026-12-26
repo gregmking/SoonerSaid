@@ -24,6 +24,48 @@ class FlowTest {
 
     @Before fun samples() {
         settings.elevenLabsKey = "sample"
+        settings.told = true
+        KeyEar.heard.value = null
+    }
+
+    @Test fun whatChangedIsToldOnce() {
+        settings.told = false
+        assertEquals(false, settings.autoCopy)
+        compose.setContent { SoonerSaidTheme { App("http://localhost:1") } }
+        compose.onNodeWithText("Got it").performScrollTo().performClick()
+        compose.onNodeWithText("Turn it on").assertIsDisplayed()
+        assertTrue(settings.told && settings.autoCopy)
+    }
+
+    @Test fun aButtonIsLearnedByPressingIt() {
+        compose.setContent { SoonerSaidTheme { KeyPage(settings, true, {}) {} } }
+        compose.waitForIdle()
+        assertTrue(KeyEar.listening.value)
+        KeyEar.heard.value = Heard(KeyIdentity(250, 0, "gpio-keys"), 600)
+        compose.waitForIdle()
+        compose.onNodeWithText("Button 250").assertIsDisplayed()
+        assertEquals(false, KeyEar.listening.value)
+        assertTrue(settings.actionHold)
+        compose.onNodeWithText("Press to start and stop").performClick()
+        assertEquals(false, settings.actionHold)
+        compose.onNodeWithText("Remove, or use another button").performScrollTo().performClick()
+        assertEquals(null, settings.actionKey)
+    }
+
+    @Test fun aButtonThatNeverComesUpCantBeHeld() {
+        compose.setContent { SoonerSaidTheme { KeyPage(settings, true, {}) {} } }
+        KeyEar.heard.value = Heard(KeyIdentity(250, 0, "gpio-keys"))
+        compose.mainClock.advanceTimeBy(3_500)
+        compose.waitForIdle()
+        compose.onNodeWithText("Press to start and stop").assertIsDisplayed()
+        compose.onNodeWithText("Hold to talk").assertDoesNotExist()
+    }
+
+    @Test fun withoutAButtonThereIsAnotherWay() {
+        compose.setContent { SoonerSaidTheme { App("http://localhost:1") } }
+        compose.onNodeWithText("Ways to start").performScrollTo().performClick()
+        compose.onNodeWithText("Action button").performClick()
+        compose.onNodeWithText("Sooner Said has to be on to hear a button.").assertIsDisplayed()
     }
 
     @Test fun setupLeadsThroughWhatIsMissing() {

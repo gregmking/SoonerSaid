@@ -118,6 +118,30 @@ class Settings(private val context: Context) {
         get() = prefs.getBoolean("share_context", true)
         set(value) = prefs.edit { putBoolean("share_context", value) }
 
+    /** Whether the user knows what came with 2.0, either from setup or from the page about it. */
+    var told: Boolean
+        get() = prefs.getBoolean("told_2", false)
+        set(value) = prefs.edit { putBoolean("told_2", value) }
+
+    /** The button on the phone that starts dictation, if one was chosen. */
+    var actionKey: KeyIdentity?
+        get() = KeyIdentity.parse(prefs.getString("action_key", null))
+        set(value) = prefs.edit { putString("action_key", value?.toString()) }
+
+    /** Hold to talk, or press to start and stop. */
+    var actionHold: Boolean
+        get() = actionCanHold && prefs.getBoolean("action_hold", true)
+        set(value) = prefs.edit { putBoolean("action_hold", value) }
+
+    var actionCanHold: Boolean
+        get() = prefs.getBoolean("action_can_hold", true)
+        set(value) = prefs.edit { putBoolean("action_can_hold", value) }
+
+    /** Without a field to put it in, the text goes to the clipboard. When this is off, that takes a tap. Nothing is copied by itself unannounced. */
+    var autoCopy: Boolean
+        get() = prefs.getBoolean("auto_copy", told)
+        set(value) = prefs.edit { putBoolean("auto_copy", value) }
+
     var excludedApps: String
         get() = prefs.getString("excluded_apps", "").orEmpty()
         set(value) = prefs.edit { putString("excluded_apps", value) }

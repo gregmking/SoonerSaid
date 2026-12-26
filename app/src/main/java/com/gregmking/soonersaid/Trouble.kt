@@ -3,7 +3,7 @@ package com.gregmking.soonersaid
 import java.io.IOException
 import java.io.InterruptedIOException
 
-/** Why the last dictation didn't go as it should. The keyboard only shows that something is wrong: the main screen says what. */
+/** Why the last dictation didn't go as it should. The pill only has room for a word or two: the main screen says what. */
 enum class Trouble(@androidx.annotation.StringRes val about: Int) {
     Restricted(R.string.error_restricted),
     NoStart(R.string.error_no_start),
