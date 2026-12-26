@@ -50,8 +50,6 @@ class PillTest {
         { starting() },
         { talk() },
         { talk(); working(); pass(800) },
-        { inserted(note("undo"), note("dismiss")) },
-        { copied(note("dismiss")) },
         { offerCopy(note("copy"), note("dismiss")) },
         { canceled(note("undo"), note("dismiss")) },
         { failed(note("retry"), note("dismiss")) },
@@ -125,9 +123,15 @@ class PillTest {
             move(1000)
             val width = pill.whole.width() / density
             when (i) {
-                3, 6 -> assertEquals("State $i", 72f, width, 0.5f)
-                4, 9 -> assertEquals(118f, width, 4f)
-                8 -> assertTrue("$width", width > 112)
+                4 -> {
+                    layOut()
+                    assertEquals(round.width.toFloat(), pill.view.pill.width())
+                    assertEquals(round.height.toFloat(), pill.view.pill.height())
+                    assertEquals(round.width, plate.width)
+                    assertEquals(round.height, plate.height)
+                }
+                7 -> assertEquals(118f, width, 4f)
+                6 -> assertTrue("$width", width > 112)
                 else -> assertEquals("State $i", 112f, width, 0.5f)
             }
             assertEquals(10f, pill.whole.left / density, 0.5f)
@@ -140,11 +144,10 @@ class PillTest {
             move(1000)
             val words = visible.filterIsInstance<TextView>().map { it.text.toString() }.filter(String::isNotEmpty)
             val expected = when (i) {
-                4 -> listOf("Copied")
-                5 -> listOf("Copy")
-                7 -> listOf("Not sent")
-                8 -> listOf("No microphone")
-                9 -> listOf("No sound")
+                3 -> listOf("Copy")
+                5 -> listOf("Not sent")
+                6 -> listOf("No microphone")
+                7 -> listOf("No sound")
                 else -> emptyList()
             }
             assertEquals("State $i", expected, words)
@@ -165,7 +168,7 @@ class PillTest {
             pill.state()
             move(1000)
             layOut()
-            val seen = Rect(10.px(), 26.px(), pill.whole.right.toInt(), 26.px() + 52.px())
+            val seen = Rect(10.px(), plate.top, pill.whole.right.toInt(), plate.bottom)
             if (round.visibility == View.VISIBLE) seen.right = (round.translationX + round.width).toInt()
             assertEquals(seen, hit)
         }
@@ -253,7 +256,7 @@ class PillTest {
 
     @Test fun `each tap does what it says`() {
         val expected = listOf(
-            emptyList(), listOf("finish", "cancel"), listOf("cancel"), listOf("dismiss", "undo"), listOf("dismiss"),
+            emptyList(), listOf("finish", "cancel"), listOf("cancel"),
             listOf("copy", "dismiss"), listOf("dismiss", "undo"), listOf("dismiss", "retry"), listOf("dismiss"), listOf("dismiss"),
         )
         for ((i, state) in states.withIndex()) {
@@ -263,8 +266,22 @@ class PillTest {
         }
     }
 
+    @Test fun `finishing fades away immediately without an active touch target`() {
+        pill.listening()
+        move(1000)
+        pill.working()
+        pill.idle()
+        assertTrue(hit.isEmpty)
+        assertEquals(emptyList<String>(), tapBoth())
+        move(70)
+        assertEquals(0.5f, pill.view.alpha, 0.01f)
+        move(80)
+        assertEquals(0f, pill.view.alpha, 0.01f)
+        assertTrue(hit.isEmpty)
+    }
+
     @Test fun `what leaves can't be pressed`() {
-        pill.inserted(note("undo"), note("dismiss"))
+        pill.canceled(note("undo"), note("dismiss"))
         move(1000)
         round.isPressed = true
         pill.idle()
@@ -282,7 +299,7 @@ class PillTest {
         layOut()
         val down = SystemClock.uptimeMillis()
         round.dispatchTouchEvent(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, 40f, 40f, 0))
-        pill.inserted(note("undo"), note("dismiss"))
+        pill.canceled(note("undo"), note("dismiss"))
         round.performClick() // Without a window, the click has to be made by hand.
         assertEquals(emptyList<String>(), pressed)
         round.performClick()
@@ -293,7 +310,7 @@ class PillTest {
         pill.listening()
         move(1000)
         assertFalse(round.drawable is Swap)
-        pill.inserted({}, {})
+        pill.canceled({}, {})
         assertTrue(round.drawable is Swap)
     }
 

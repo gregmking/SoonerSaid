@@ -32,12 +32,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,7 +87,7 @@ fun Welcome(next: () -> Unit) {
                 Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(24.dp),
                 Arrangement.spacedBy(18.dp),
             ) {
-                Title(stringResource(R.string.app_name), size = 72)
+                Title(stringResource(R.string.product_name), size = 72)
                 Text(
                     stringResource(R.string.welcome_text),
                     fontSize = 20.sp, lineHeight = 28.sp,
@@ -204,58 +201,48 @@ fun Blocked(settingUp: Boolean, back: () -> Unit) {
 }
 
 @Composable
-fun Accounts(settings: Settings, next: () -> Unit) {
-    var ready by remember { mutableStateOf(settings.elevenLabsKey.isNotEmpty()) }
+fun ConnectGemini(settings: Settings, next: () -> Unit) {
+    var ready by remember { mutableStateOf(settings.hasKey) }
     val p = palette
     Page(p.ground, p.ink, foot = { if (ready) BigButton(stringResource(R.string.next_step), onClick = next) else QuietLink(stringResource(R.string.later), Modifier.fillMaxWidth(), onClick = next) }) {
         Progress(3, if (p.ground == Color.White) Blue else p.accent, p.line)
         Spacer(Modifier.height(36.dp))
-        Title(stringResource(R.string.accounts_title))
+        Title(stringResource(R.string.gemini_setup_title))
         Spacer(Modifier.height(14.dp))
-        Text(stringResource(R.string.accounts_detail))
+        Text(stringResource(R.string.gemini_setup_detail))
         Spacer(Modifier.height(24.dp))
-        Keys(settings) { ready = it }
+        GeminiKey(settings) { ready = it }
     }
 }
 
 @Composable
-fun Keys(settings: Settings, onReady: (Boolean) -> Unit = {}) = Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+fun GeminiKey(settings: Settings, onReady: (Boolean) -> Unit = {}) = Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
     val links = LocalUriHandler.current
-    Credential(settings.elevenLabsKey, stringResource(R.string.eleven_label), stringResource(R.string.eleven_help), KeyCheck.elevenLabs) {
-        settings.elevenLabsKey = it
-        val saved = settings.elevenLabsKey == it
-        onReady(settings.elevenLabsKey.isNotBlank())
-        saved
+    Credential(remember(settings) { settings.geminiKey }) {
+        settings.geminiKey = it
+        val saved = settings.geminiKey
+        onReady(saved.isNotEmpty())
+        saved == it
     }
-    Credential(settings.groqKey, stringResource(R.string.groq_label), stringResource(R.string.groq_help), KeyCheck.groq) {
-        settings.groqKey = it
-        settings.groqKey == it
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        QuietLink(stringResource(R.string.eleven_get)) { links.openUri("https://elevenlabs.io/app/settings/api-keys") }
-        QuietLink(stringResource(R.string.groq_get)) { links.openUri("https://console.groq.com/keys") }
-    }
+    QuietLink(stringResource(R.string.gemini_get)) { links.openUri("https://aistudio.google.com/apikey") }
 }
 
 @Composable
-private fun Credential(initial: String, label: String, help: String, check: KeyCheck, onChange: (String) -> Boolean) {
-    // Never put API keys in the activity saved-state bundle.
+private fun Credential(initial: String, onChange: (String) -> Boolean) {
+    val label = stringResource(R.string.gemini_label)
+    val help = stringResource(R.string.gemini_help)
+    // Never put the API key in the activity saved-state bundle.
     val resources = LocalResources.current
     val state = remember { TextFieldState(initial) }
     var saved by remember { mutableStateOf(initial.isNotEmpty()) }
     val value = state.text.toString().trim()
     var status by remember { mutableStateOf(help) }
     var invalid by remember { mutableStateOf(false) }
-    /** Typed, and not known to be good or bad yet. */
-    var unchecked by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(check) {
-        onDispose { unchecked?.let { key -> check.finish(key) { onChange(it) } } }
-    }
+    var verified by remember { mutableStateOf(initial) }
     LaunchedEffect(value, help) {
         invalid = false
-        unchecked = value.takeIf { validKey(it) && it != initial }
         status = help
-        if (value.isEmpty()) return@LaunchedEffect
+        if (value.isEmpty() || value == verified) return@LaunchedEffect
         if (!validKey(value)) {
             invalid = true
             status = resources.getString(R.string.key_format)
@@ -263,27 +250,23 @@ private fun Credential(initial: String, label: String, help: String, check: KeyC
         }
         delay(700)
         status = resources.getString(R.string.key_check)
-        val answer = check.ask(value)
-        unchecked = null
-        status = when (answer) {
-            KeyCheck.Answer.Works -> {
-                if (onChange(value)) {
-                    saved = true
-                    resources.getString(R.string.key_verified)
-                } else {
-                    invalid = true
-                    resources.getString(R.string.key_storage_error)
-                }
-            }
-            KeyCheck.Answer.Refused -> {
+        try {
+            GeminiTranscriber(value).verify()
+            if (onChange(value)) {
+                saved = true
+                verified = value
+                status = resources.getString(R.string.key_verified)
+            } else {
                 invalid = true
-                resources.getString(R.string.key_refused, check.service)
+                status = resources.getString(R.string.key_storage_error)
             }
-            KeyCheck.Answer.NoSpeech -> {
-                invalid = true
-                resources.getString(R.string.key_scope)
-            }
-            null -> resources.getString(R.string.key_unknown)
+        } catch (e: java.io.IOException) {
+            invalid = true
+            status = resources.getString(when (Trouble.of(e)) {
+                Trouble.Key -> R.string.key_refused
+                Trouble.Limit -> R.string.error_limit
+                else -> R.string.key_unknown
+            })
         }
     }
     OutlinedSecureTextField(
@@ -294,23 +277,13 @@ private fun Credential(initial: String, label: String, help: String, check: KeyC
     if (value.isNotEmpty() || saved) QuietLink(stringResource(R.string.key_remove)) {
         if (onChange("")) {
             saved = false
+            verified = ""
             state.edit { replace(0, length, "") }
         } else {
             invalid = true
             status = resources.getString(R.string.key_remove_error)
         }
     }
-}
-
-@Composable
-fun Entry(initial: String, label: String, help: String, lines: Int = 1, onChange: (String) -> Unit) {
-    var value by remember { mutableStateOf(initial) }
-    OutlinedTextField(
-        value, { value = it; onChange(it) }, Modifier.fillMaxWidth(),
-        label = { Text(label) }, supportingText = { Text(help) }, singleLine = lines == 1, minLines = lines,
-        textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(14.dp),
-        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = palette.field, unfocusedContainerColor = palette.field),
-    )
 }
 
 @Composable

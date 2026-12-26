@@ -11,18 +11,15 @@ internal enum class Spot {
     /** The app asks keyboards not to remember what is typed there, as in a private browser tab. */
     Private,
     Password,
-    /** An app the user excluded, or a field that doesn't say which app it is in. */
-    Excluded,
-    /** There is no field, and Android doesn't say which app is in front. */
+    /** Android could not report the focused window. */
     Unknown;
 
     val takesText get() = this == Field || this == Private
-    val refused get() = this == Password || this == Excluded
+    val refused get() = this == Password
 
     companion object {
-        fun of(info: EditorInfo?, excludes: (String) -> Boolean): Spot = when {
+        fun of(info: EditorInfo?): Spot = when {
             info == null -> None
-            info.packageName.isNullOrEmpty() || excludes(info.packageName) -> Excluded
             isPassword(info.inputType) -> Password
             info.inputType == InputType.TYPE_NULL || info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0 -> Private
             else -> Field

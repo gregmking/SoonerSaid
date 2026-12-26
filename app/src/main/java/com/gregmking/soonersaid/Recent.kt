@@ -1,5 +1,9 @@
 package com.gregmking.soonersaid
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -41,10 +45,7 @@ fun RecentPage(history: History, sendNow: () -> Unit, back: () -> Unit) = Settin
     for (one in said) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("${date(one.at)}, ${time(one.at)}", color = p.soft, style = MaterialTheme.typography.bodyMedium)
         Text(one.text)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            QuietLink("Copy") { context.copy(one.text) }
-            one.original?.let { original -> QuietLink("Copy original") { context.copy(original) } }
-        }
+        QuietLink("Copy") { context.copy(one.text) }
         HorizontalDivider(color = p.line)
     }
     if (said.isNotEmpty()) QuietLink("Clear the list", onClick = history::clear)
@@ -64,3 +65,7 @@ fun Context.copy(text: String) = try {
 } catch (_: RuntimeException) {
     false
 }
+
+private fun at(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault())
+private fun date(time: Long) = DateTimeFormatter.ofPattern("MMM d").format(at(time))
+private fun time(time: Long) = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(at(time))

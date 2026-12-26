@@ -12,6 +12,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AttachmentTest {
     @Test fun focusAndKeyboardLifetime() {
+        // Starting instrumentation can kill the bound service. Allow it to reconnect before opening the editor.
+        val deadline = SystemClock.elapsedRealtime() + 90_000
+        while (!DictationService.connected.value && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
+        assertTrue("Enable the debug service in Accessibility settings", DictationService.connected.value)
         ActivityScenario.launch(EditorActivity::class.java).use { screen ->
             fun await(description: String, predicate: (EditorActivity) -> Boolean) {
                 val until = SystemClock.elapsedRealtime() + 5_000

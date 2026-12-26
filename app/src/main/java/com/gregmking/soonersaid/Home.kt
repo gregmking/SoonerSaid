@@ -19,16 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenu
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -59,11 +51,11 @@ enum class Hitch(val title: Int, val about: Int, val fix: Int, val goTo: Screen)
     Button(R.string.service_off, R.string.service_off_info, R.string.service_enable, Screen.Button),
     Disconnected(R.string.service_disconnected, R.string.service_disconnected_info, R.string.open_settings, Screen.Button),
     Microphone(R.string.service_off, R.string.audio_blocked, R.string.allow_audio, Screen.Microphone),
-    Key(R.string.no_key, R.string.no_key_info, R.string.add_key, Screen.Languages),
+    Key(R.string.no_key, R.string.no_key_info, R.string.add_key, Screen.Gemini),
 }
 
 @Composable
-fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis(), recent: String = recentLine(emptyList(), 0), trouble: Trouble? = settings.trouble, go: (Screen) -> Unit) {
+fun Home(settings: Settings, hitch: Hitch?, recent: String = recentLine(emptyList(), 0), trouble: Trouble? = settings.trouble, go: (Screen) -> Unit) {
     val p = palette
     val (hero, ink, mark) = if (hitch == null) Triple(Blue, Color.White, Pink) else Triple(Pink, Ink, Blue)
     SystemBars(hero, p.ground)
@@ -84,22 +76,10 @@ fun Home(settings: Settings, hitch: Hitch?, now: Long = System.currentTimeMillis
             if (hitch == null) BigButton(stringResource(R.string.try_here), color = Pink, onColor = Ink) { go(Screen.Try) }
             else BigButton(stringResource(hitch.fix)) { go(hitch.goTo) }
         }
-        UsagePanel(settings, now, calm = hitch != null)
-        val groq = settings.groqKey.isNotEmpty()
         LinkRow(stringResource(R.string.recent_title), recent) { go(Screen.Recent) }
-        val words = settings.dictionary
-        LinkRow(
-            stringResource(R.string.words_title),
-            when (words.size) {
-                0 -> "Names and unusual words"
-                in 1..3 -> words.joinToString()
-                else -> words.take(2).joinToString() + ", ${words.size - 2} more"
-            },
-        ) { go(Screen.Words) }
         LinkRow(stringResource(R.string.ways_title), listOfNotNull(stringResource(R.string.button_title), settings.actionKey?.name()).joinToString()) { go(Screen.Ways) }
-        val language = Languages.names(settings.languages)
-        LinkRow(stringResource(R.string.accounts), listOfNotNull(language, "ElevenLabs".takeIf { settings.elevenLabsKey.isNotEmpty() }, "Groq".takeIf { groq }).joinToString()) {
-            go(Screen.Languages)
+        LinkRow(stringResource(R.string.gemini_setup), if (!settings.hasKey) "Add a key" else "Key saved") {
+            go(Screen.Gemini)
         }
         Spacer(Modifier.safeBottom())
     }
@@ -123,28 +103,9 @@ fun SettingsPage(title: String, back: () -> Unit, content: @Composable ColumnSco
 }
 
 @Composable
-fun WordsPage(settings: Settings, back: () -> Unit) = SettingsPage(stringResource(R.string.words_title), back) {
-    Text(stringResource(R.string.words_help))
-    var leftOut by remember { mutableStateOf(Terms.of(settings.dictionaryText).leftOut) }
-    Entry(settings.dictionaryText, "Words", "One per line", lines = 6) {
-        settings.dictionaryText = it
-        leftOut = Terms.of(it).leftOut
-    }
-    if (leftOut.isNotEmpty()) Text(
-        "Not used: ${leftOut.take(3).joinToString { "“$it”" }}${if (leftOut.size > 3) " and ${leftOut.size - 3} more" else ""}. " +
-            "There is room for 100 entries and 1,000 characters, and an entry can have up to ${Terms.WORDS} words and ${Terms.LONGEST} characters.",
-    )
-}
-
-@Composable
-fun LanguagesPage(settings: Settings, back: () -> Unit) = SettingsPage(stringResource(R.string.accounts), back) {
-    LanguagePicker(settings.language) { settings.language = it }
-    Choice(stringResource(R.string.share_context), null, settings.shareContext) { settings.shareContext = it }
-    Entry(settings.excludedApps, stringResource(R.string.excluded_apps), stringResource(R.string.excluded_hint), lines = 2) {
-        settings.excludedApps = it
-    }
-    Text(stringResource(R.string.key_privacy))
-    Keys(settings)
+fun GeminiPage(settings: Settings, back: () -> Unit) = SettingsPage(stringResource(R.string.gemini_setup), back) {
+    Text(stringResource(R.string.gemini_setup_detail))
+    GeminiKey(settings)
 }
 
 @Composable
@@ -159,31 +120,6 @@ internal fun Choice(name: String, about: String?, initial: Boolean, onChange: (B
             if (about != null) Text(about, color = palette.soft, style = MaterialTheme.typography.bodyMedium)
         }
         androidx.compose.material3.Switch(on, null)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun LanguagePicker(initial: String?, onChange: (String?) -> Unit) {
-    val p = palette
-    val phone = LocalConfiguration.current.locales
-    val locales = remember(phone) { List(phone.size()) { phone[it] } }
-    val own = remember(locales) { Languages.ofPhone(locales) }
-    // Someone with several languages on the phone may switch between them. Null stands for all of those.
-    val choices = remember(locales) { (if (own.size > 1) listOf<String?>(null) else emptyList()) + Languages.choices(locales) }
-    fun name(code: String?) = if (code == null) Languages.names(own) else Languages.name(code)
-    var chosen by remember { mutableStateOf(initial) }
-    var open by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(open, { open = it }) {
-        OutlinedTextField(
-            name(chosen), {}, Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(), readOnly = true,
-            label = { Text(stringResource(R.string.language)) }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) }, singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = p.field, unfocusedContainerColor = p.field),
-        )
-        ExposedDropdownMenu(open, { open = false }) {
-            for (code in choices) DropdownMenuItem({ Text(name(code)) }, { chosen = code; open = false; onChange(code) })
-        }
     }
 }
 

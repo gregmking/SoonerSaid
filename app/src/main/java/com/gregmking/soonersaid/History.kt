@@ -14,14 +14,13 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** One dictation: the [text] as it was typed. */
-data class Said(val at: Long, val text: String, val original: String? = null)
+data class Said(val at: Long, val text: String)
 
 /** The last dictations, and recordings that are still to be sent. Both stay on this phone and out of its backups. */
 class History internal constructor(private val folder: File, private val vault: Vault) {
-    private val legacy = File(folder, "recent.json")
     private val saidFile = File(folder, "recent.enc")
-    private val aside = File(folder, "recent.json.part")
-    private val recordings = File(folder, "unsent")
+    private val aside = File(folder, "recent.enc.part")
+    private val recordings = File(folder, "pending")
 
     private val _said = MutableStateFlow(read())
     /** Newest first. */
@@ -32,16 +31,12 @@ class History internal constructor(private val folder: File, private val vault: 
     val unsent: StateFlow<List<File>> = _unsent.asStateFlow()
 
     init {
-        if (legacy.exists() && !saidFile.exists() && _said.value.isNotEmpty()) write(_said.value)
         // Android stopped the app while it wrote these.
         aside.delete()
         recordings.listFiles { file -> file.extension == "part" }?.forEach(File::delete)
         expire()
         // A crash between the transcript rename and retiring the audio must not send it twice.
         _unsent.value.filter { file -> _said.value.any { it.at == file.madeAt } }.forEach(::drop)
-        // Up to version 1.1.0 there was room for one.
-        val old = File(folder, "unsent.pcm")
-        if (old.exists() && recordings.isReady() && old.renameTo(File(recordings, "${old.lastModified()}.pcm"))) _unsent.value = list()
     }
 
     /** Recordings are kept for a week. The button's service can run for longer than that. */
@@ -55,9 +50,9 @@ class History internal constructor(private val folder: File, private val vault: 
     fun add(new: Said) = write((listOf(new) + _said.value.filterNot { it.at == new.at }).take(MOST))
 
     @Synchronized
-    fun complete(file: File, text: String, original: String): Boolean {
+    fun complete(file: File, text: String): Boolean {
         if (file !in _unsent.value) return false
-        if (text.isNotBlank() && !add(Said(file.madeAt, text, original.takeIf { it != text }))) {
+        if (text.isNotBlank() && !add(Said(file.madeAt, text))) {
             throw IOException("Unable to persist recovered transcript")
         }
         drop(file)
@@ -68,7 +63,6 @@ class History internal constructor(private val folder: File, private val vault: 
     fun clear() {
         _said.value = emptyList()
         // Deleted rather than written anew, which takes room.
-        legacy.delete()
         saidFile.delete()
         aside.delete()
     }
@@ -113,11 +107,11 @@ class History internal constructor(private val folder: File, private val vault: 
 
     private fun File.isReady() = isDirectory || mkdirs()
 
-    private fun list() = recordings.listFiles { file -> file.extension in setOf("pcm", "take") }.orEmpty().sortedBy(File::madeAt)
+    private fun list() = recordings.listFiles { file -> file.extension == "take" }.orEmpty().sortedBy(File::madeAt)
 
     private fun read(): List<Said> = try {
-        val all = JSONArray(if (saidFile.exists()) vault.decrypt(saidFile.readBytes(), "history").decodeToString() else legacy.readText())
-        List(all.length()) { i -> all.getJSONObject(i).run { Said(getLong("at"), getString("text"), optString("original").takeIf(String::isNotEmpty)) } }
+        val all = JSONArray(vault.decrypt(saidFile.readBytes(), "history").decodeToString())
+        List(all.length()) { i -> all.getJSONObject(i).run { Said(getLong("at"), getString("text")) } }
     } catch (_: IOException) {
         emptyList()
     } catch (_: JSONException) {
@@ -126,11 +120,10 @@ class History internal constructor(private val folder: File, private val vault: 
 
     private fun write(all: List<Said>): Boolean {
         _said.value = all
-        val json = JSONArray(all.map { JSONObject().put("at", it.at).put("text", it.text).put("original", it.original) })
+        val json = JSONArray(all.map { JSONObject().put("at", it.at).put("text", it.text) })
         try {
             aside.writeBytes(vault.encrypt(json.toString().toByteArray(), "history"))
             if (!aside.renameTo(saidFile)) return false
-            legacy.delete()
             return true
         } catch (_: IOException) {
             return false

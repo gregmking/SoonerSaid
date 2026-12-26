@@ -35,20 +35,17 @@ import androidx.annotation.WorkerThread
 import androidx.core.util.size
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.OkHttpClient
 
 /** Puts the button on whichever keyboard is open, and types the finished text through its own input connection. */
 class DictationService : AccessibilityService() {
@@ -65,21 +62,15 @@ class DictationService : AccessibilityService() {
         var over = false
     }
 
-    /** What was put in the field, and what it took the place of. */
-    private class Typed(val text: String, val replaced: String, val revision: Long)
-
     private inner class Take(
         val start: Deferred<Target>,
+        key: String,
         /** The press of the action button that lasts as long as the take does. */
         val press: Press? = null,
         val recording: Recording = Recording(),
     ) {
         val jobs = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
-        private val terms = settings.dictionary
-        val groq = settings.groqKey
-        val backup = groq.takeIf(String::isNotEmpty)?.let(::GroqSpeech)
-        private val levels = VoiceLevels()
-        val speech = Speech(http, settings.elevenLabsKey, settings.languages, terms)
+        val live = GeminiTranscriber(key, endpoint, ::timing)
         @Volatile var loudest = 0f
         private var warned = false
         /** Its text is being typed: too late to cancel. */
@@ -87,48 +78,15 @@ class DictationService : AccessibilityService() {
         var dispatched = false
         /** Where the recording is kept, once it couldn't be sent. */
         var saved: File? = null
-        private var counted = false
-        /** Why the service won't have this take. */
-        var refusal: HttpError? = null
-
-        /** Null without a key: then the transcript is typed as it comes. */
-        private val ahead = groq.takeIf(String::isNotEmpty)?.let { FormatAhead(jobs, cleaner::allowsGuess) { text, place -> clean(text, place, guess = true) } }
-        private var heard = ""
-        private var quietChunks = 0
-        private var pause: Job? = null
-
-        val live = LiveTranscriber(
-            speech, recording, CoroutineScope(jobs.coroutineContext + Dispatchers.Default),
-            onText = { text -> whileListening { heard(text) } },
-            onRefused = { error ->
-                jobs.launch {
-                    refusal = error
-                    // With a backup, there is no reason to stop.
-                    if (backup == null && take === this@Take && state == State.Listening) stopRefused()
-                }
-            },
-        )
-        // Serialize encoding and transmission away from the AudioRecord worker.
-        private val chunks = kotlinx.coroutines.channels.Channel<Pair<ByteArray, Float>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
-        private val sending = jobs.launch(Dispatchers.Default) {
-            for ((pcm, level) in chunks) {
-                recording.add(pcm)
-                live.added(level)
-            }
-        }
-
         /** Null until recording stops. */
         var stop: Deferred<Target>? = null
 
         /** The field the text is for: without one to start in, the one the cursor is in at the end. */
         suspend fun target() = start.await().let { if (it.spot == Spot.None) stop?.await() ?: it else it }
-        suspend fun place() = target().place
         suspend fun secret() = start.await().secret || stop?.await()?.secret == true
 
         suspend fun drain() {
             withContext(Dispatchers.IO) { recorder.finish() }
-            chunks.close()
-            sending.join()
             recording.freeze()
         }
 
@@ -140,9 +98,9 @@ class DictationService : AccessibilityService() {
                     timing("first")
                 }
                 loudest = maxOf(loudest, level)
-                if (chunks.trySend(pcm to level).isFailure) return@Recorder
+                recording.add(pcm)
+                live.added()
                 whileListening {
-                    quietChunks = levels.observe(level)
                     pill.level(level)
                     if (recording.seconds >= MAX_SECONDS) {
                         finish()
@@ -162,48 +120,11 @@ class DictationService : AccessibilityService() {
             jobs.launch { if (take === this@Take && state == State.Listening) then() }
         }
 
-        private fun heard(partial: String) {
-            if (ahead == null || partial == heard) return
-            heard = partial
-            pause?.cancel()
-            pause = jobs.launch {
-                // Half a second without a new word or a sound.
-                delay(300)
-                while (quietChunks < 5) delay(50)
-                formatAhead()
-            }
-        }
-
-        /** Also called on the tap that ends the take: often every word has been heard by then. */
-        fun formatAhead() {
-            pause?.cancel()
-            if (ahead != null) jobs.launch { ahead.begin(heard, place()) }
-        }
-
-        /** [text] as it should be typed at [place], or null when it can't be cleaned up. */
-        suspend fun cleanedUp(text: String, place: Place): String? {
-            if (ahead == null || text.isBlank()) return null
-            val ready = ahead.result(text, place)
-            Log.i(TAG, if (ready != null) "Cleaned up ahead" else "Cleaning up now")
-            return ready ?: clean(text, place)
-        }
-
-        /** Adds to the minutes of this month, once. */
-        fun count() {
-            if (!counted) settings.addSamples(recording.size / 2)
-            counted = true
-        }
-
         /** Stops recording and sending, but what there is can still be used. */
         fun rest() {
-            pause?.cancel()
-            ahead?.cancel()
             live.close()
             recorder.stop()
-            chunks.close()
         }
-
-        private suspend fun clean(text: String, place: Place, guess: Boolean = false) = cleaner.clean(groq, text, terms, place, guess)
 
         fun close() {
             rest()
@@ -214,17 +135,12 @@ class DictationService : AccessibilityService() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .build()
-    private val cleaner by lazy { Cleaner(http, Cleaner.prompt(this), onRequests = settings::setRequests) }
+    private val endpoint = GeminiTranscriber.ENDPOINT
     private val history by lazy { History.of(this) }
     private val outbox by lazy {
         Outbox(
-            scope, history, ready = { state != State.Failed && state != State.Finishing && settings.elevenLabsKey.isNotEmpty() },
-            hasBackup = { backup() != null }, deliver = ::deliverSaved,
+            scope, history, ready = { state != State.Failed && state != State.Finishing && settings.hasKey },
+            deliver = ::deliverSaved,
         )
     }
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -439,7 +355,7 @@ class DictationService : AccessibilityService() {
         }
     }
 
-    private fun eligible() = Spot.of(field, settings::excludes).takesText && awake()
+    private fun eligible() = Spot.of(field).takesText && awake()
 
     /** Nothing is recorded on a locked phone or with the screen off. */
     private fun awake() = !getSystemService(KeyguardManager::class.java).isDeviceLocked &&
@@ -623,11 +539,11 @@ class DictationService : AccessibilityService() {
 
     private fun begin(press: Press? = null) {
         if (!awake()) return
-        if (Spot.of(field, settings::excludes).takesText) return start(press)
+        if (Spot.of(field).takesText) return start(press)
         scope.launch {
             val spot = here()
             if (state != State.Idle || press?.over == true) return@launch
-            if (spot.refused) refuse(spot) else start(press)
+            if (spot.refused) refuse() else start(press)
         }
     }
 
@@ -644,7 +560,7 @@ class DictationService : AccessibilityService() {
 
     private suspend fun glance(): Spot {
         val info = field?.takeIf { inputMethod?.currentInputConnection != null }
-        if (info != null) return Spot.of(info, settings::excludes)
+        if (info != null) return Spot.of(info)
         val look = scope.async(reads) {
             try {
                 front()
@@ -662,10 +578,8 @@ class DictationService : AccessibilityService() {
     @WorkerThread
     private fun front(): Spot {
         val root = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }?.root
-        val app = root?.packageName?.toString()
         return when {
-            app.isNullOrEmpty() -> Spot.Unknown
-            settings.excludes(app) -> Spot.Excluded
+            root == null -> Spot.Unknown
             root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true -> Spot.Password
             else -> Spot.None
         }
@@ -678,16 +592,16 @@ class DictationService : AccessibilityService() {
         val revision = editor.revision
         return scope.async {
             if (info == null) return@async Target(here(), epoch, revision)
-            val spot = Spot.of(info, settings::excludes)
+            val spot = Spot.of(info)
             val known = if (info.inputType == InputType.TYPE_NULL) null else around()
-            val place = if (spot != Spot.Field || !settings.shareContext) Place(oneLine = Place.of(info, null).oneLine) else Place.of(info, known)
-            Target(spot, epoch, revision, known, place)
+            Target(spot, epoch, revision, known, Place.of(info))
         }
     }
 
     /** The caller has made sure that recording is allowed here. */
     private fun start(press: Press? = null) {
-        if (settings.elevenLabsKey.isEmpty() || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        val key = settings.geminiKey
+        if (key.isEmpty() || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
@@ -698,10 +612,9 @@ class DictationService : AccessibilityService() {
         state = State.Starting
         pill.starting() // Before the microphone: Android wants to see that the app is in use.
         val pressed = SystemClock.elapsedRealtime()
-        val new = Take(note(), press)
+        val new = Take(note(), key, press)
         take = new
-        new.live.open()
-        new.jobs.launch { new.live.begin(new.place().before) }
+        new.live.start(new.jobs, new.recording)
         new.jobs.launch {
             delay(4_000)
             if (take === new && state == State.Starting) {
@@ -730,16 +643,8 @@ class DictationService : AccessibilityService() {
                 // A press too short to talk isn't worth a buzz.
                 if (press != null) delay(HOLD - (SystemClock.elapsedRealtime() - pressed))
                 if (state == State.Listening) buzz()
-                if (new.refusal != null && new.backup == null) stopRefused()
             }
         }
-    }
-
-    private fun stopRefused() {
-        val current = take ?: return
-        if (current.recording.seconds >= 2) return finish() // Worth keeping until it is put right.
-        end()
-        problem(Trouble.of(current.refusal))
     }
 
     private fun finish() {
@@ -748,56 +653,30 @@ class DictationService : AccessibilityService() {
         current.stop = note() // Before anything else: a tap from here on doesn't change where the text goes.
         state = State.Finishing
         pill.working()
-        val stopped = SystemClock.elapsedRealtime()
-        current.formatAhead()
         work = scope.launch {
             current.drain()
             timing("drained")
-            current.count()
             stopListening()
             if (current.loudest == 0f) {
                 end()
                 problem(Trouble.Silence)
                 return@launch
             }
-            val text = try {
-                current.live.finish()
-            } catch (e: TimeoutCancellationException) {
-                Log.w(TAG, "Live transcription timed out")
-                null
-            } catch (e: IOException) {
-                Log.w(TAG, "Live transcription failed: ${e.javaClass.simpleName}")
-                null
-            }
-            current.live.close()
-            val transcribed = SystemClock.elapsedRealtime()
-            // Nothing at all, though there was sound: worth a second opinion.
-            if (!text.isNullOrBlank()) deliver(current, text) else transcribeAgain(current)
-            // Times only, never what was said.
-            Log.i(TAG, "Take of ${current.recording.seconds} s: transcript after ${transcribed - stopped} ms, done after ${SystemClock.elapsedRealtime() - stopped} ms")
+            transcribe(current, live = true)
         }
     }
-
-    private fun backup() = settings.groqKey.takeIf(String::isNotEmpty)?.let { GroqSpeech(it) }
 
     private fun retry() {
         val current = take ?: return
         hold?.cancel()
         state = State.Finishing
         pill.working()
-        work = scope.launch { transcribeAgain(current) }
+        work = scope.launch { transcribe(current) }
     }
 
-    private suspend fun transcribeAgain(current: Take) {
-        val refusal = current.refusal
-        current.refusal = null
-        try {
-            val settled = current.live.done.takeIf { it.text.isNotBlank() } ?: Settled()
-            val transcript = withTimeoutOrNull(15_000L + current.recording.size / 500) {
-                transcribe(current.speech, current.backup, current.recording, settled, refusal)
-            } ?: throw java.io.InterruptedIOException()
-            // The backup made up for it, but it is good to know.
-            deliver(current, transcript.text, transcript.problem?.let(Trouble::of))
+    private suspend fun transcribe(current: Take, live: Boolean = false) {
+        val text = try {
+            if (live) current.live.finish() else replay(current.recording)
         } catch (e: IOException) {
             Log.w(TAG, "Transcription failed: ${e.javaClass.simpleName}")
             // It is kept until it goes through or is deleted, even if Android stops the app meanwhile.
@@ -813,7 +692,9 @@ class DictationService : AccessibilityService() {
             // Without room to save it, it stays until the user decides.
             if (saved != null) after(TIME_TO_CHOOSE) { release() }
             else if (current.secret()) after(30_000) { end() }
+            return
         }
+        deliver(current, text)
     }
 
     /** The button is free again. What was saved is sent when it can be. */
@@ -822,22 +703,20 @@ class DictationService : AccessibilityService() {
         outbox.send()
     }
 
-    private suspend fun deliver(current: Take, transcript: String, trouble: Trouble? = null) {
+    private suspend fun deliver(current: Take, transcript: String) {
         timing("transcript")
         val start = current.start.await()
         val stop = current.stop?.await() ?: start
         val target = current.target()
         val place = target.place
         val secret = current.secret()
-        val cleaned = withTimeoutOrNull(6_000L + 2 * transcript.length) { current.cleanedUp(transcript, place) }
-        timing("formatted")
-        val text = place.constrain(if (transcript.isBlank()) "" else cleaned ?: transcript)
-        settings.trouble = trouble ?: Trouble.GroqKey.takeIf { cleaned == null && transcript.isNotBlank() && cleaner.refused(settings.groqKey) }
+        val text = place.constrain(transcript)
+        settings.trouble = null
         if (!secret && transcript.isNotBlank()) withContext(Dispatchers.IO) {
             val saved = current.saved
-            if (saved == null) history.add(Said(System.currentTimeMillis(), text.ifBlank { transcript }, transcript.takeIf { it != text }))
+            if (saved == null) history.add(Said(System.currentTimeMillis(), text))
             else try {
-                history.complete(saved, text.ifBlank { transcript }, transcript)
+                history.complete(saved, text)
             } catch (_: IOException) {
                 Log.w(TAG, "No room for the list of recent dictations") // Which is no reason not to type it.
             }
@@ -846,11 +725,11 @@ class DictationService : AccessibilityService() {
         val now = if (text.isEmpty()) Spot.None else here()
         fun outcome(unchanged: Boolean) = decide(start.spot, stop.spot, now, unchanged, settings.autoCopy)
         var outcome = outcome(editor.epoch == target.epoch && editor.revision == target.revision && !editor.composing)
-        val typed = if (text.isEmpty() || outcome != Outcome.Insert) null else insert(target, text)
+        val inserted = text.isNotEmpty() && outcome == Outcome.Insert && insert(target, text)
         // The field turned out to have changed after all.
-        if (outcome == Outcome.Insert && typed == null) outcome = outcome(false)
+        if (outcome == Outcome.Insert && !inserted) outcome = outcome(false)
         timing(when {
-            typed != null -> "confirmed"
+            inserted -> "confirmed"
             current.dispatched -> "unconfirmed"
             else -> "withheld"
         })
@@ -859,14 +738,10 @@ class DictationService : AccessibilityService() {
         when {
             // Nothing was heard, or only words like "um".
             text.isEmpty() -> Unit
-            typed != null -> {
-                buzz()
-                pill.inserted(undo = { putAway(); undo(target, typed) }, dismiss = ::putAway)
-                after(TIME_TO_CHOOSE, pill::idle)
-            }
+            inserted -> buzz()
             // It may well be there. Copied by itself, it would look as if it weren't.
             current.dispatched -> offerCopy(text)
-            outcome == Outcome.Refuse -> refuse(listOf(start.spot, stop.spot, now).first { it.refused })
+            outcome == Outcome.Refuse -> refuse()
             // Nobody would see it happen.
             !awake() -> if (!secret) news = text
             outcome == Outcome.Copy -> copyNow(text)
@@ -876,50 +751,33 @@ class DictationService : AccessibilityService() {
         outbox.send()
     }
 
-    /** Types [text] at the cursor. Returns null when delivery cannot be confirmed. */
-    private suspend fun insert(target: Target, text: String): Typed? {
-        val before = around() ?: return null
-        val connection = inputMethod?.currentInputConnection ?: return null
-        if (!eligible() || editor.epoch != target.epoch || !editor.unchanged(target.revision, target.around, before)) return null
+    /** Types [text] at the cursor. Returns true only after confirming the edit. */
+    private suspend fun insert(target: Target, text: String): Boolean {
+        val before = around() ?: return false
+        val connection = inputMethod?.currentInputConnection ?: return false
+        if (!eligible() || editor.epoch != target.epoch || !editor.unchanged(target.revision, target.around, before)) return false
         val fitted = if (Place.literal(checkNotNull(field).inputType)) text else Tidy.fit(text, before.before, before.after)
         take?.dispatched = true
         timing("commit")
         connection.commitText(fitted, 1, null)
         repeat(3) {
             delay(65)
-            if (editor.epoch != target.epoch) return null
+            if (editor.epoch != target.epoch) return false
             val now = around(300 + fitted.length)
-            if (editor.epoch == target.epoch && editor.confirms(before, fitted, now)) return Typed(fitted, before.selected, editor.revision)
+            if (editor.epoch == target.epoch && editor.confirms(before, fitted, now)) return true
         }
-        return null
-    }
-
-    private fun undo(target: Target, typed: Typed) {
-        work = scope.launch {
-            val old = typed.text
-            val around = around(300 + old.length)
-            val connection = inputMethod?.currentInputConnection
-            val sameField = eligible() && editor.epoch == target.epoch && typed.revision == editor.revision && !editor.composing
-            val untouched = around != null && target.around?.let { editor.confirms(it, old, around) } == true
-            if (connection == null || !sameField || !untouched) return@launch buzz(HapticFeedbackConstants.REJECT)
-            // No waiting from here on: a new take cancels this, and mustn't do so with the old text gone and the new not there.
-            if (old.isNotEmpty()) connection.deleteSurroundingText(old.length, 0)
-            if (typed.replaced.isNotEmpty()) connection.commitText(typed.replaced, 1, null)
-        }
+        return false
     }
 
     /** What was said in a saved recording goes in the list of recent dictations. */
-    private suspend fun deliverSaved(file: File, recording: Recording) {
-        val terms = settings.dictionary
-        val heard = try {
-            transcribe(Speech(http, settings.elevenLabsKey, settings.languages, terms), backup(), recording, Settled()).text
-        } catch (e: IOException) {
-            Log.w(TAG, "A saved recording can't be sent yet: ${e.javaClass.simpleName}")
-            throw e
+    private suspend fun replay(recording: Recording, file: File? = null) =
+        GeminiTranscriber(settings.geminiKey, endpoint).replay(recording) {
+            file == null || file in history.unsent.value
         }
-        val cleaned = if (heard.isBlank() || settings.groqKey.isEmpty()) null else cleaner.clean(settings.groqKey, heard, terms, Place())
-        val text = cleaned?.ifEmpty { null } ?: heard
-        val saved = withContext(Dispatchers.IO) { history.complete(file, text, heard) }
+
+    private suspend fun deliverSaved(file: File, recording: Recording) {
+        val text = replay(recording, file)
+        val saved = withContext(Dispatchers.IO) { history.complete(file, text) }
         if (saved && text.isNotBlank()) news = text
         tellNews()
     }
@@ -999,8 +857,7 @@ class DictationService : AccessibilityService() {
         work = scope.launch {
             current.drain()
             timing("drained")
-            current.count()
-            transcribeAgain(current)
+            transcribe(current)
         }
     }
 
@@ -1035,14 +892,13 @@ class DictationService : AccessibilityService() {
             return offerCopy(text)
         }
         buzz()
-        pill.copied(::putAway)
-        after(TIME_TO_SEE, pill::idle)
+        putAway()
     }
 
     /** Nothing is recorded, inserted or copied here. */
-    private fun refuse(spot: Spot) {
+    private fun refuse() {
         buzz(HapticFeedbackConstants.REJECT)
-        pill.problem(if (spot == Spot.Password) R.string.not_in_passwords else R.string.not_in_app, ::putAway)
+        pill.problem(R.string.not_in_passwords, ::putAway)
         after(TIME_TO_SEE, pill::idle)
     }
 
@@ -1073,7 +929,6 @@ class DictationService : AccessibilityService() {
 
     companion object {
         private const val TAG = "SoonerSaid"
-        private const val MAX_SECONDS = 600
         /** Where Android puts the arrow that hides the keyboard. */
         private const val ARROW_ROW = "android:id/input_method_navigation_bar_view"
         /** Shorter than this, a button that is held to talk was only touched. */

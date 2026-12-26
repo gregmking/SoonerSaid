@@ -11,7 +11,7 @@ internal fun decide(start: Spot, stop: Spot, now: Spot, unchanged: Boolean, auto
     val target = if (start == Spot.None) stop else start
     return when {
         start.refused || stop.refused || now.refused -> Outcome.Refuse
-        // Where nobody can tell, it may be a password field or an excluded app.
+        // Where nobody can tell, it may be a password field.
         start == Spot.Unknown || stop == Spot.Unknown || now == Spot.Unknown -> Outcome.Offer
         target.takesText && now.takesText && unchanged -> Outcome.Insert
         // Other apps can read the clipboard.

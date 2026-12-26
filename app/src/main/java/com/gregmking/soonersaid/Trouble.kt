@@ -13,13 +13,12 @@ enum class Trouble(@androidx.annotation.StringRes val about: Int) {
     Offline(R.string.error_offline),
     Service(R.string.error_service),
     Private(R.string.error_private),
-    NoRoom(R.string.error_no_room),
-    GroqKey(R.string.error_groq_key);
+    NoRoom(R.string.error_no_room);
 
     companion object {
-        fun of(e: IOException?) = when ((e as? HttpError)?.code) {
+        fun of(e: IOException?) = when ((e as? GeminiError)?.code) {
             401, 403 -> Key
-            402, 429 -> Limit
+            429 -> Limit
             null -> if (e is InterruptedIOException) Service else Offline
             else -> Service
         }
